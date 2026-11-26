@@ -229,7 +229,6 @@ scenario({
 scenario({
 	id: 'A15', title: 'The browser asks before leaving the site',
 	why: 'Leaving the app altogether, or closing the tab, can only be interrupted by the browser\'s own prompt.',
-	now: 'It leaves without asking. The browser needs telling immediately, but page manager only does so after waiting for the app\'s own dialog.',
 	steps: [
 		s.open('/dirty'),
 		s.leaveSite(),
@@ -245,5 +244,51 @@ scenario({
 		s.setting('unsaved', false),
 		s.reload(),
 		s.expect({ prompts: 0, url: '/dirty', page: 'dirty' })
+	]
+});
+
+scenario({
+	id: 'U17', title: 'The browser asks before leaving the site after a redirect on loading',
+	why: 'The prompt is for whichever page is showing, however it was reached.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.typeUrl('/fail-replace-a'),
+		s.link('/dirty'),
+		s.leaveSite(),
+		s.expect({ prompts: 1, page: 'dirty' })
+	]
+});
+
+scenario({
+	id: 'U18', title: 'The browser asks before leaving the site after the first page failed',
+	why: 'As U17, where the app started on its error page.',
+	steps: [
+		s.open('/crash'),
+		s.link('/dirty'),
+		s.leaveSite(),
+		s.expect({ prompts: 1, page: 'dirty' })
+	]
+});
+
+scenario({
+	id: 'U19', title: 'The browser asks before leaving the site after a reload',
+	why: 'The page has been loaded afresh, so its current state is what counts.',
+	steps: [
+		s.open('/dirty'),
+		s.setting('unsaved', false),
+		s.reload(),
+		s.setting('unsaved', true),
+		s.leaveSite(),
+		s.expect({ prompts: 1, page: 'dirty' })
+	]
+});
+
+scenario({
+	id: 'U20', title: 'Leaving the site doesn\'t open the app\'s own dialog',
+	why: 'The page is going, so there\'s nobody to answer it. Only the browser\'s prompt is possible.',
+	steps: [
+		s.open('/dirty'),
+		s.leaveSite(),
+		s.expect({ prompts: 1, page: 'dirty', dialog: null })
 	]
 });

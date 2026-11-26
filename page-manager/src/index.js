@@ -289,19 +289,6 @@ async function showRoute(routeResult, url, data, event, progress)
 
 		completeLoad(data, page);
 
-		// handle beforehide for initial page loads
-		window.addEventListener("beforeunload", async e => {
-			if(stack[stackPointer]?.page.beforeHide && options.beforeHide)
-			{
-				var interrupt = stack[stackPointer].page.beforeHide();
-				if (interrupt) {
-					var result = await Promise.resolve(options.beforeHide(interrupt));
-					if(!result)
-						e.preventDefault();
-				}
-			}
-		})
-
 		return page;
 	}
 
@@ -536,6 +523,19 @@ window.addEventListener('pageshow', function(event) {
 
 export async function ready()
 {
+	// Leaving the app (closing the tab, reloading, going to another site) can only be interrupted by the browser's own
+	// prompt, and only by asking for it during this event: there's no waiting for the app's dialog. So this depends on the
+	// page alone, not on options.beforeHide
+	window.addEventListener('beforeunload', e => {
+		let message = stack[stackPointer]?.page?.beforeHide?.();
+		if (message)
+		{
+			e.preventDefault();
+			// for older browsers. None show the message itself
+			e.returnValue = message;
+		}
+	});
+
 	// TODO: why isnt this awaited?
 	showPage(window.location.pathname + window.location.search + window.location.hash, null, { action: 'load', distance: 0 }).catch(e => console.error(e));
 

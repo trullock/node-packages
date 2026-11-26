@@ -34,7 +34,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Staying on the same page](#staying-on-the-same-page) (21)
 - [Reloading and page loads](#reloading-and-page-loads) (17)
 - [Pages which fail](#pages-which-fail) (23, 2 known to fail)
-- [Unsaved changes](#unsaved-changes) (19, 4 known to fail)
+- [Unsaved changes](#unsaved-changes) (23, 3 known to fail)
 - [Signing in](#signing-in) (9)
 - [Removing history](#removing-history) (13, 4 known to fail)
 - [Doing things in quick succession](#doing-things-in-quick-succession) (10, 8 known to fail)
@@ -2127,8 +2127,6 @@ The page is made afresh, so needs finding again.
 
 ### A15: The browser asks before leaving the site
 
-**Known to fail.**
-
 Leaving the app altogether, or closing the tab, can only be interrupted by the browser's own prompt.
 
 1. Open a **new tab** (so that it has no history) and go to `/dirty`.
@@ -2138,8 +2136,6 @@ Leaving the app altogether, or closing the tab, can only be interrupted by the b
    - the **Stack** entry marked `>` is the same as the address bar
    - the browser showed its own "Leave site?" prompt once
    - **Errors** is empty
-
-**What happened instead:** It leaves without asking. The browser needs telling immediately, but page manager only does so after waiting for the app's own dialog.
 
 ### U16: The browser doesn't ask if there's nothing to ask about
 
@@ -2153,6 +2149,62 @@ Being asked unnecessarily is annoying.
    - **Visible pages** is only `dirty`, and that's the page you see
    - the **Stack** entry marked `>` is the same as the address bar
    - the browser showed its own "Leave site?" prompt zero times
+   - **Errors** is empty
+
+### U17: The browser asks before leaving the site after a redirect on loading
+
+The prompt is for whichever page is showing, however it was reached.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In the same tab, type `/fail-replace-a` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. In **Links**, click `/dirty`.
+5. Click anywhere in the page (browsers only prompt after some interaction), then type `about:blank` in the address bar and press Enter. If the browser asks whether to leave, choose to **stay**.
+6. **Check that:**
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - the browser showed its own "Leave site?" prompt once
+   - **Errors** is empty
+
+### U18: The browser asks before leaving the site after the first page failed
+
+As U17, where the app started on its error page.
+
+1. Open a **new tab** (so that it has no history) and go to `/crash`.
+2. In **Links**, click `/dirty`.
+3. Click anywhere in the page (browsers only prompt after some interaction), then type `about:blank` in the address bar and press Enter. If the browser asks whether to leave, choose to **stay**.
+4. **Check that:**
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - the browser showed its own "Leave site?" prompt once
+   - **Errors** is empty
+
+### U19: The browser asks before leaving the site after a reload
+
+The page has been loaded afresh, so its current state is what counts.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. In **Settings**, untick **unsaved changes**.
+3. Press the browser's **Reload** button (F5).
+4. In **Settings**, tick **unsaved changes**.
+5. Click anywhere in the page (browsers only prompt after some interaction), then type `about:blank` in the address bar and press Enter. If the browser asks whether to leave, choose to **stay**.
+6. **Check that:**
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - the browser showed its own "Leave site?" prompt once
+   - **Errors** is empty
+
+### U20: Leaving the site doesn't open the app's own dialog
+
+The page is going, so there's nobody to answer it. Only the browser's prompt is possible.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. Click anywhere in the page (browsers only prompt after some interaction), then type `about:blank` in the address bar and press Enter. If the browser asks whether to leave, choose to **stay**.
+3. **Check that:**
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - there is no red dialog
+   - the browser showed its own "Leave site?" prompt once
    - **Errors** is empty
 
 ## Signing in

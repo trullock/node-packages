@@ -187,7 +187,7 @@ Both use the base page to restore `opts.scrollY` or scroll to `opts.route.params
 | A13 | ~~Back and forward across page loads lose entries~~ **Fixed** by tagging loaded entries (see A11) | Without the back/forward cache: `/a`, `/b`, hard load `/c`, `/d`, then Back and Forward through all: frame `/d` was lost, and reaching it threw | Yes |
 | A13-typed | ~~With null state, a page restored by the back/forward cache is assumed to be at pointer + 1, and one loaded afresh to be new~~ **Fixed** by tagging loaded entries (see A11) | Typed `/a`, `/b`, `/c`, then Back: pointer was beyond the end, or an entry added | Yes |
 | A14 | ~~Failed `show` skips `hideLoading`~~ **Fixed**: the page named by `errorPageName` is shown instead, or nothing if there isn't one | Any error other than a handled `PageShowError`: the loading page stayed up | Yes |
-| A15 | Unload prompt calls `preventDefault` after `await` | Leaving the site with unsaved changes: no prompt | Yes |
+| A15 | ~~Unload prompt calls `preventDefault` after `await`~~ **Fixed**: one `beforeunload` listener, added by `ready()`, calls `preventDefault` immediately if the current page's `beforeHide()` returns a message, without the app's dialog | Leaving the site with unsaved changes: no prompt | Yes |
 
 E7 and E8, related to A14, are **fixed**. After a failed back, the frame's page was forgotten, and the next popstate threw. After
 a failed page load there was no current frame, so `navigate` threw. Now the error page becomes the frame's page in both cases.

@@ -398,15 +398,21 @@ option with it, and only leaves if that resolves to `true`.
 This applies to `navigate()`, `back()`, and the browser's Back and Forward buttons. For Back and Forward, the browser has already
 moved by the time Page Manager knows, so it moves back again while it asks, then moves on again if confirmed.
 
-When leaving the app altogether, by closing the tab, reloading or going to another site, the browser asks with its own prompt,
-as nothing else is possible then.
+### Leaving the app
+
+When leaving the app altogether, by closing the tab, reloading, typing an address or going to another site, the browser asks
+with its own prompt instead. The app's dialog can't be used, as the browser won't wait for an answer, so:
+
+- the browser asks if the current page's `beforeHide()` returns a message, whether or not the `beforeHide` option is set
+- the browser shows its own wording, such as "Changes you made may not be saved". The message isn't shown
+- browsers only ask if the person has interacted with the page, such as by clicking or typing
 
 To skip asking, such as having just saved, use `navigate(url, data, false)` or `back(data, false)`.
 
 `replace()`, `show()` and `refresh()` don't ask.
 
-There are currently defects in asking when jumping several entries (B1), after replacing an entry (A3), after removing history
-(B2), and when leaving the app (A15), when the browser doesn't ask.
+There are currently defects in asking when jumping several entries (B1), after replacing an entry (A3), and after removing
+history (B2).
 
 ## Signing in
 
@@ -705,6 +711,9 @@ This includes breaking changes, so is intended to be released as 2.0.0.
   anything else in `history.state`.
 - **Upgrading mid-session.** Entries made by page loads before the upgrade have no id. Going back to one in a tab which was open
   during the upgrade is treated as a new entry.
+- **Leaving the app asks.** The browser now prompts before leaving the app with unsaved changes. This depends only on the page's
+  `beforeHide()`: apps which don't set the `beforeHide` option, but have pages with `beforeHide()`, will now get the prompt
+  too. The app's own dialog is no longer opened as the page unloads.
 - **Redirect loops.** A page which keeps redirecting now shows the error page after 10 redirects, rather than looping forever.
 
 **Fixed**
@@ -722,6 +731,7 @@ This includes breaking changes, so is intended to be released as 2.0.0.
   stack in step (A2, A13)
 - Going back after signing in, when interrupted on a page load, goes back to the sign-in page's entry (A12)
 - A query parameter called `originalEvent` no longer breaks going back (part of A8)
+- The browser asks before leaving the app with unsaved changes (A15)
 
 ### Earlier versions
 
