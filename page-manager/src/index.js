@@ -678,12 +678,9 @@ function expandOnlyHash(url)
 {
 	if(url.startsWith('#'))
 	{
-		let currentState = stack[stackPointer];
-		let currentUrl = currentState.data.route.url;
-		let hashIndex = currentUrl.indexOf('#');
-		if(hashIndex > -1)
-			return currentUrl.substr(0, hashIndex);
-		return currentUrl + url;
+		// the current url, with any hash it has replaced by this one
+		let currentUrl = stack[stackPointer].data.route.url;
+		return currentUrl.split('#')[0] + url;
 	}
 
 	return url;

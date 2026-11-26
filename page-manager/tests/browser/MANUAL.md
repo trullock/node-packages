@@ -31,7 +31,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Basics](#basics) (13, 4 known to fail)
 - [Back and forward](#back-and-forward) (4)
 - [Replacing](#replacing) (7, 2 known to fail)
-- [Staying on the same page](#staying-on-the-same-page) (13, 4 known to fail)
+- [Staying on the same page](#staying-on-the-same-page) (15, 3 known to fail)
 - [Reloading and page loads](#reloading-and-page-loads) (17, 5 known to fail)
 - [Pages which fail](#pages-which-fail) (23, 2 known to fail)
 - [Unsaved changes](#unsaved-changes) (19, 4 known to fail)
@@ -612,8 +612,6 @@ It's a new entry, but the same page, so the page is updated rather than hidden a
 
 ### A10: Navigating to just a hash, when there already is one
 
-**Known to fail.**
-
 The new hash should replace the old one in the URL.
 
 1. Open a **new tab** (so that it has no history) and go to `/a#one`.
@@ -624,8 +622,41 @@ The new hash should replace the old one in the URL.
    - **Stack** is `/a#one  >/a#two` (`>` marks the current entry)
    - **Params** includes `hash: "two"`
    - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/a#one`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a#one  /a#two` (`>` marks the current entry)
+   - **Params** includes `hash: "one"`
+   - **Errors** is empty
 
-**What happened instead:** It goes to `/a`, dropping both hashes.
+### S9: Navigating to just a hash keeps the query
+
+Only the hash should change.
+
+1. Open a **new tab** (so that it has no history) and go to `/a?x=1#one`.
+2. In **Commands**, type `#two` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/a?x=1#two`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a?x=1#one  >/a?x=1#two` (`>` marks the current entry)
+   - **Params** includes `x: "1"`, `hash: "two"`
+   - **Errors** is empty
+
+### S10: Replacing with just a hash
+
+`replace('#two')` is short for the current URL with that hash, as for `navigate()`.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Commands**, type `#one` into the box and click **navigate(value)**.
+4. In **Commands**, type `#two` into the box and click **replace(value)**.
+5. **Check that:**
+   - the address bar shows `/b#two`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /b  >/b#two` (`>` marks the current entry)
+   - **Params** includes `hash: "two"`
+   - **Errors** is empty
 
 ### S3: Navigating to a different query on the same page
 

@@ -31,11 +31,33 @@ scenario({
 scenario({
 	id: 'A10', title: 'Navigating to just a hash, when there already is one',
 	why: 'The new hash should replace the old one in the URL.',
-	now: 'It goes to `/a`, dropping both hashes.',
 	steps: [
 		s.open('/a#one'),
 		s.navigate('#two'),
-		s.expect({ url: '/a#two', page: 'a', stack: ['/a#one', '>/a#two'], params: { hash: 'two' } })
+		s.expect({ url: '/a#two', page: 'a', stack: ['/a#one', '>/a#two'], params: { hash: 'two' } }),
+		s.back(),
+		s.expect({ url: '/a#one', page: 'a', stack: ['>/a#one', '/a#two'], params: { hash: 'one' } })
+	]
+});
+
+scenario({
+	id: 'S9', title: 'Navigating to just a hash keeps the query',
+	why: 'Only the hash should change.',
+	steps: [
+		s.open('/a?x=1#one'),
+		s.navigate('#two'),
+		s.expect({ url: '/a?x=1#two', page: 'a', stack: ['/a?x=1#one', '>/a?x=1#two'], params: { x: '1', hash: 'two' } })
+	]
+});
+
+scenario({
+	id: 'S10', title: 'Replacing with just a hash',
+	why: '\`replace(\'#two\')\` is short for the current URL with that hash, as for \`navigate()\`.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.navigate('#one'),
+		s.replace('#two'),
+		s.expect({ url: '/b#two', page: 'b', stack: ['/a', '/b', '>/b#two'], params: { hash: 'two' } })
 	]
 });
 

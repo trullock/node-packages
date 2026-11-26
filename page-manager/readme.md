@@ -330,8 +330,9 @@ example shows a typical click handler.
 | `refresh()` | Doesn't change | Doesn't change | Updates the current page, with the data it was shown with |
 | `back(data)` | Changes | Moves back an entry | As the Back button |
 
-`url` is a path, with any query string and hash, such as `/things/1?tab=history`. `navigate('#notes')` is short for the
-current URL with that hash. `data` is optional, and given to the page along with its parameters.
+`url` is a path, with any query string and hash, such as `/things/1?tab=history`. For `navigate()` and `replace()`, it can
+also be just a hash, such as `#notes`, which is short for the current URL with that hash in place of any it has. `data` is
+optional, and given to the page along with its parameters.
 
 Each returns once it's started, rather than when the page is showing, except `replace()` and `show()`, which return a promise of
 the page shown.
@@ -700,6 +701,8 @@ This includes breaking changes, so is intended to be released as 2.0.0.
 - Going back through a page which failed, or navigating after a page failed to load, no longer throws (E7, E8)
 - Navigating after `show()`, or after a `PageShowError` with no action, hides the page which was shown, rather than leaving it
   visible alongside the next (A7)
+- Navigating to just a hash, such as `navigate('#notes')`, when the URL already has one, goes to the URL with the new hash,
+  rather than dropping both (A10)
 
 ### Earlier versions
 

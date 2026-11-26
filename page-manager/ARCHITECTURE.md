@@ -178,7 +178,7 @@ Both use the base page to restore `opts.scrollY` or scroll to `opts.route.params
 | A7 | ~~The `show` action doesn't update the frame's page~~ **Fixed**: the frame records the page shown and its path (`shownPath`), used by the same-page check, and cleared on returning to the frame | `PageShowError` without an action, or `show()`, then `navigate`: two pages were visible | Yes |
 | A8 | Params are copied over internal data | `?event=x`: `originalEvent` is never set, and a later Back throws. `?originalEvent=x` replaces it | Yes |
 | A9 | `refresh()` passes `'replace'` rather than an event | `data.event` becomes a string, so `event.action` is undefined in the page's `update` | Yes |
-| A10 | `expandOnlyHash` drops the new hash | `navigate('#y')` on `/a#x` goes to `/a` | Yes |
+| A10 | ~~`expandOnlyHash` drops the new hash~~ **Fixed** | `navigate('#y')` on `/a#x` went to `/a` | Yes |
 | A11 | Hash changes by the browser (`location.hash`, or an unhandled link) create an entry with null state, taken for a load | From `/b`: URL `/b#q`, page `/a` | Yes |
 | A12 | Goal data carries its old event, so its frame looks like a load | Interrupted hard load, sign in, `goal`, Back: pointer and page stay on the secure page | Yes |
 | A13 | An address bar load is assumed to truncate the future, though it may be a Back/Forward across documents | Without the back/forward cache: `/a`, `/b`, hard load `/c`, `/d`, then Back and Forward through all: frame `/d` is lost, and reaching it throws (compounded by A2). Works when pages are restored from the cache | Yes |
