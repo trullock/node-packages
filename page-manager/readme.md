@@ -1,349 +1,596 @@
 # Page Manager
 
-This project provides a skeleton for building single page webapps, with a focus on advanced browser navigation support, history manipulation and lazy loading.
+Page Manager runs a single page web app. It shows one page at a time, keeps the address bar and the browser's history in
+step with what's shown, and makes the browser's Back, Forward and Reload buttons behave as people expect.
 
-## Pages
+It handles:
 
-Create a basic page like this:
+- **Navigating** between pages, with or without adding to history
+- **Back, forward and reload**, including across page loads, by keeping its own record of history
+- **Loading pages lazily**, fetching a page's markup and code only when it's first needed
+- **Caching pages**, so that returning to a page doesn't rebuild it
+- **Unsaved changes**, asking before leaving a page
+- **Signing in**, by interrupting navigation to some pages, and continuing afterwards
+- **Failures**, by redirecting from a page, or showing an error page
+- **Removing history**, such as the steps of a finished wizard
+
+It has no dependencies other than [@trullock/router](https://github.com/trullock/node-packages/tree/main/router), and
+doesn't need any particular UI framework: the real apps using it have Vue pages, for example.
+
+Page Manager has some known defects, which are listed in [ARCHITECTURE.md](ARCHITECTURE.md) and have tests in
+[tests/browser](tests/browser/README.md). This readme describes how it's meant to work. Where it doesn't yet, it says so.
+
+- [Getting started](#getting-started)
+- [Concepts](#concepts)
+- [Registering pages](#registering-pages)
+- [Writing pages](#writing-pages)
+- [The data pages are given](#the-data-pages-are-given)
+- [Starting up](#starting-up)
+- [Navigating](#navigating)
+- [Back, forward and reload](#back-forward-and-reload)
+- [Unsaved changes](#unsaved-changes)
+- [Signing in](#signing-in)
+- [Errors](#errors)
+- [Removing history](#removing-history)
+- [Caching](#caching)
+- [Events](#events)
+- [API reference](#api-reference)
+- [Testing](#testing)
+- [Changelog](#changelog)
+
+## Getting started
 
 ```
-import {registerPage, Page} from '@trullock/page-manager';
-registerPage({
+npm install @trullock/page-manager
+```
+
+A complete, if minimal, app:
+
+```html
+<body>
+	<nav><a href="/">Home</a> <a href="/things/1">Thing 1</a></nav>
+	<main id="pages"></main>
+	<script type="module" src="app.js"></script>
+</body>
+```
+
+```js
+import * as pageManager from '@trullock/page-manager';
+
+// Each page's markup is an element, made here, but usually fetched or rendered
+function loadMarkup() {
+	let $div = document.createElement('div');
+	$div.style.display = 'none';
+	return $div;
+}
+
+// Page Manager doesn't provide a base class. Any class with these methods will do
+class Page {
+	constructor($page) { this.$page = $page; }
+	get title() { return 'My app'; }
+	boot(opts) {}
+	show(opts) { this.$page.style.display = 'block'; }
+	update(opts) {}
+	hide() { this.$page.style.display = 'none'; }
+}
+
+pageManager.registerPage({ name: 'loading', route: '/loading', loadMarkup, pageClass: class extends Page { } });
+pageManager.registerPage({ name: 'error-404', route: '/404', loadMarkup, pageClass: class extends Page { } });
+pageManager.registerPage({ name: 'error', route: '/error', loadMarkup, pageClass: class extends Page { } });
+pageManager.registerPage({ name: 'root', route: '/', loadMarkup, pageClass: class extends Page { } });
+
+pageManager.registerPage({
 	name: 'view-thing',
 	route: '/things/{thingId}',
-	pageClass: class extends Page { }
+	loadMarkup,
+	pageClass: class extends Page {
+		show(opts) {
+			this.$page.textContent = 'Thing ' + opts.thingId;
+			super.show(opts);
+		}
+	}
+});
+
+window.addEventListener('DOMContentLoaded', async () => {
+	await pageManager.init({
+		attachMarkup: $html => document.getElementById('pages').append($html)
+	});
+
+	// make links navigate within the app
+	document.addEventListener('click', e => {
+		let $a = e.target.closest('a');
+		if (!$a || e.ctrlKey || e.metaKey || $a.target || $a.origin != location.origin)
+			return;
+		e.preventDefault();
+		pageManager.navigate($a.pathname + $a.search + $a.hash);
+	});
+
+	await pageManager.ready();
 });
 ```
 
-`'view-thing'` is the name of the page, this can be used to build/look-up its url later without needing to hardcode url strings everywhere
+The server must return the same HTML for every URL in the app, so that any of them can be loaded directly.
 
-`'/things/{thingId}'` is the url (route) of the page
+## Concepts
 
-`pageClass` is a class definition for the page.
+**Pages.** A page is a class, and some markup. Each page is registered with a name and a route, such as `/things/{thingId}`.
+Page Manager makes an instance of the class the first time the page is needed, and keeps it.
 
-This can by lazily loaded by providing `pageClassLoader: async () => { ... }` which returns the class type (not an instance of it)
+**Showing and hiding.** Only one page is shown at a time. Navigating hides the current page and shows the next. Pages show and
+hide themselves: Page Manager tells them when.
 
-### Routing
+**Updating.** Going to another URL for the page which is already showing, such as one with a different query string or hash,
+*updates* the page rather than hiding and showing it.
 
-Routes are definied in a simple way, e.g.
+**The loading page.** A page named `loading` (configurable) is shown while the next page loads, then hidden. It must be
+registered.
 
-* `/path/to/my/page`
-* `/things/{thingId}`
-* `/parentThings/{parentId}/childThings/{childId}`
+**The stack.** Page Manager keeps its own record of the browser's history: one entry per history entry, with the URL, the data
+the page was shown with, and the page. It needs this because browsers don't let a page see or change its history. The stack is
+saved to session storage when the page unloads, so that it survives reloads, and going back and forward across page loads.
 
-Query strings are always decoded and captured, they do not need specifying in the route.
+**Actions.** Every time a page is shown, it's for one of these reasons, given to the page as `opts.event.action`:
 
-To build a URL from a route and some parameters, do this:
+| Action | Meaning |
+|---|---|
+| `load` | The page was loaded, by opening the app, reloading, or typing an address |
+| `push` | `navigate()`, adding a history entry |
+| `replace` | `replace()` or `refresh()`, changing the current history entry |
+| `back`, `fwd` | The browser's Back or Forward buttons, or `back()` |
+| `show` | `show()`, showing a page without changing the URL or history |
 
-```
-import { getPath, registerPage } from '@trullock/page-manager';
+## Registering pages
 
+Register every page before calling `init()`:
+
+```js
 registerPage({
 	name: 'view-thing',
 	route: '/things/{thingId}',
-	pageClass: class extends Page { }
+	pageClass: ViewThingPage,
+	loadMarkup: routeResult => fetchMarkup(routeResult.name)
 });
-
-let url = getPath('view-thing', { thingId: 1 })
-// url == '/things/1'
 ```
 
-### Page methods
+| Option | |
+|---|---|
+| `name` | The page's name, used to build its URL with `getPath()` |
+| `route` | The page's [route](#routes) |
+| `namedRoutes` | Instead of `name` and `route`, an object of several, such as `{ 'list-things': '/things', 'list-my-things': '/my-things' }`. Each shares the same page class |
+| `pageClass` | The page's class. Or: |
+| `loadPageClass` | A function returning the page's class, or a promise of it. It's called when the page is first needed, so the page's code can be loaded lazily |
+| `loadMarkup` | **Required.** A function returning the page's markup as an element, or a promise of one. It's given the route result (see [`pageInterrupt`](#signing-in)), and called once per route |
+| `cacheMarkupBy` | `'path'` (the default) for a separate page for each URL path, or `'route'` for one page shared by all URLs of the route. See [Caching](#caching) |
+| `extra` | Anything else to keep with the route, such as whether it needs signing in. It's available to `pageInterrupt` as `routeResult.data.extra` |
 
-#### Constructor
+Names and routes must be unique.
 
-A page's constructor is called when an instance of the page is first created. Assuming the default caching policy this will only happen once per route definition. See the Caching section for more info. 
+### Routes
 
-The constructor is called without any knowledge of the URL it was requested on, for that use `boot(opts)`.
+Routes are handled by [@trullock/router](https://github.com/trullock/node-packages/tree/main/router#patterns), which has the
+details. In brief:
 
-The page markup is accessible in the constructor but it has not yet been attached to the main page DOM.
+| Pattern | Matches |
+|---|---|
+| `/things` | Exactly `/things` |
+| `/things/{thingId}` | `/things/1`, with `thingId: '1'` |
+| `/archive/:year:/:month:` | `/archive`, `/archive/2024` and `/archive/2024/12`. Optional parameters must be at the end |
+| `/files/{path*}` | `/files/a/b/c`, with `path: 'a/b/c'` |
 
-e.g.
+- **Query strings** are always captured, so don't need to be in the route.
+- **A trailing slash makes a different URL**: `/things/` doesn't match `/things`.
+- **Case matters**: `/Things` doesn't match `/things`.
+- **Parameters are decoded**: `/things/a%20b` gives `thingId: 'a b'`.
+- **`hash`, `query` and `__proto__`** can't be used as parameter names.
 
+To build a URL from a page's name, use `getPath()`, which encodes the values:
+
+```js
+getPath('view-thing', { thingId: 'a b' });                       // '/things/a%20b'
+getPath('view-thing', { thingId: 1, query: { tab: 'history' } }); // '/things/1?tab=history'
+getPath('view-thing', { thingId: 1, hash: 'comments' });          // '/things/1#comments'
 ```
-	constructor($page){
-		super($page);
 
-		this.$thingName = $page.getElementById('ThingName');
+### Pages which must be registered
+
+| Page | Name, by default | Option to change it |
+|---|---|---|
+| The loading page | `loading` | `loadingPageName` |
+| The page for unknown URLs | `error-404` | `error404PageName` |
+| The default page, used when there's nowhere else to go | `root` | `defaultPageName` |
+| Optional: the error page, shown when a page fails | `error` | `errorPageName` |
+
+The names are page names, not URLs. Their routes can be anything, but should be ones nobody needs to visit: the loading page,
+for example, is never navigated to.
+
+## Writing pages
+
+A page class can have any of these. Only the constructor, `show` and `hide` are needed in practice, as something has to make
+the page visible:
+
+```js
+class ViewThingPage {
+	// the markup, cloned from what loadMarkup returned, and already in the document
+	constructor($page) {
+		this.$page = $page;
+		this.$name = $page.querySelector('.name');
 	}
-```
 
-#### Boot
+	// the tab's title, read after each show and update
+	get title() { return 'Thing ' + this.thing.name; }
 
-`boot(opts)` is called once the page has been attached to the DOM and is about to be shown for the first time. Assuming the default caching policy this will only happen once per route definition. See the Caching section for more info.
+	// once, before the page is first shown
+	async boot(opts) { }
 
-`opts` contains information about the request that was made to the page:
-
-`opts.event` contains information about the navigation which occurred to this page.
-
-`opts.hash` contains any hash fragment from the request url
-
-`opts.route` contains information about the route and the request url and parameters
-
-Any query or url parameters will also be present on opts. Currently these are at the top level meaning you could get conflicts between the formally defined properties above and any parameters. For now, avoid creating conflicting parameters with these names.
-
-
-e.g. get a `Thing` from the database based on a url parameter and update the page markup with details of the `Thing`
-
-```
-	async boot(opts){
-		let thing = await getThing(opts.thingId);
-		this.$thingName.textContent = thing.name;
-	}
-```
-
-#### Show
-
-`show(opts)` is called before the page is shown. This may happen multiple times in a page's life.
-
-Assuming the default caching strategy, the markup for a page will remain between consecutive show/hide events. Consequently any content which is present on one show which should not be on the next show will need manually adjusting.
-
-e.g. Update the time the page was shown, every time its shown
-
-```
-	constructor($page){
-		super($page);
-		this.$time = $page.getElementById('Time');
+	// each time the page is shown
+	async show(opts) {
+		this.thing = await getThing(opts.thingId);
+		this.$name.textContent = this.thing.name;
+		this.$page.style.display = 'block';
+		window.scroll(0, opts.scrollY || 0);
 	}
 
-	async show(opts){
-		this.$time.textContent = new Date().getTime();
+	// when going to another URL for this page, which is already showing
+	async update(opts) { return this.show(opts); }
+
+	// each time the page is hidden
+	async hide(event) {
+		this.$page.style.display = 'none';
 	}
-```
 
-#### Update
-
-`update(opts)` is similar to show. If `pageManager.navigate()` is called to the same url (route) as the current page, `show` and `hide` are not called as you might expect, instead `update(opts)` gets called where you can update the page with the new information from `opts`
-
-#### Hide
-`hide()` is called when the page needs hiding, i.e. the user has navigated away and the next page is about to be shown.
-
-
-```
-	async hide(){
-		// Do some clean up, like stopping any animations which may be happening
+	// optional: return a message to ask before leaving, or nothing not to
+	beforeHide() {
+		return this.changed ? 'Leave without saving?' : null;
 	}
+
+	// optional: called by purgeCache() before the page is discarded
+	destroy() { }
+}
 ```
+
+Any method may return a promise. Page Manager waits for it before carrying on.
+
+| Method | Called |
+|---|---|
+| `constructor($page)` | Once, when the page is first needed. The markup is already in the document, but hidden |
+| `boot(opts)` | Once, after the constructor, with the data for the URL the page was first needed for. Pages are cached, so this isn't called for later visits |
+| `show(opts)` | Each time the page is shown, with the data for the URL it's being shown for. The page must make itself visible |
+| `update(opts)` | Instead of `hide` and `show`, when going to another URL for the same page while it's showing. See [Caching](#caching) for when that is |
+| `hide(event)` | Each time the page is hidden, with the event for the navigation away. The page must make itself invisible |
+| `beforeHide()` | Before leaving the page. See [Unsaved changes](#unsaved-changes) |
+| `destroy()` | By `purgeCache()` |
+| `title` | After each `show` and `update`, to set the tab's title |
+
+**Scrolling** is up to the page. Page Manager scrolls to the top before `show`, and gives the page `opts.scrollY`, the
+position it was left at, when it's returned to by going back or forward. Pages which load content need to scroll once it's
+there.
+
+**Visibility** is also up to the page. `show` must make the page visible, and `hide` invisible, however suits the app.
+
+## The data pages are given
+
+`boot`, `show` and `update` are given an object, `opts`, with:
+
+| Property | |
+|---|---|
+| Each parameter | Path parameters, query parameters and the hash, by name. `/things/1?tab=history#notes` gives `thingId: '1'`, `tab: 'history'` and `hash: 'notes'` |
+| `route.url` | The URL, as requested |
+| `route.path` | The URL's path, without the query string or hash |
+| `route.name` | The page's name, as registered |
+| `route.params` | The parameters again, on their own |
+| `event.action` | Why the page is being shown. See [Actions](#concepts) |
+| `event.distance` | For `back` and `fwd`, how many entries were moved |
+| `originalEvent` | The event when this history entry was first made |
+| `scrollY` | The scroll position the page was left at, when it's returned to |
+| `error` | For the error page only, what went wrong. See [Errors](#errors) |
+| Anything else | Data passed to `navigate()`, `replace()`, `show()` or `back()` |
+
+The data is kept with the history entry, so returning to the entry later gives the page the same data, with the event updated.
+
+Query parameters which appear more than once are arrays (`?tag=a&tag=b` gives `tag: ['a', 'b']`), and ones with no value are
+`null` (`?flag` gives `flag: null`).
+
+**Avoid parameters called `route`, `event`, `originalEvent`, `scrollY` or `error`**, including in query strings. At present
+they clash with Page Manager's own data, which breaks history (defect A8). This is to be fixed.
+
+## Starting up
+
+Call `init()` once all pages are registered, then `ready()` when the app is ready to show its first page:
+
+```js
+await pageManager.init({ /* options */ });
+await signInFromStoredSession();
+await pageManager.ready();
+```
+
+`init()` shows the loading page, so it's up while the app does anything else it needs to before showing a page, such as
+signing in. `ready()` then shows the page for the current URL, and starts listening to the browser's Back and Forward buttons.
+
+| Option | Default | |
+|---|---|---|
+| `attachMarkup` | Appends to `document.body` | `($html) => {}`. Adds a page's markup to the document |
+| `prepareMarkup` | Nothing | `($html) => {}`. Called for each page's markup before it's attached, for anything common to all pages |
+| `pageInterrupt` | Never interrupts | See [Signing in](#signing-in) |
+| `beforeHide` | Never asks | See [Unsaved changes](#unsaved-changes) |
+| `loadingPageName` | `'loading'` | See [Pages which must be registered](#pages-which-must-be-registered) |
+| `error404PageName` | `'error-404'` | |
+| `errorPageName` | `'error'` | |
+| `defaultPageName` | `'root'` | |
+
+Links aren't handled automatically, as apps differ in which ones they want handled. The [Getting started](#getting-started)
+example shows a typical click handler.
 
 ## Navigating
 
-### Navigate
+| Function | URL | History | |
+|---|---|---|---|
+| `navigate(url, data)` | Changes | Adds an entry | As following a link |
+| `replace(url, data)` | Changes | Changes the current entry | So that going back doesn't return to the current page |
+| `show(url, data)` | Doesn't change | Doesn't change | Shows another page in place of the current one |
+| `refresh()` | Doesn't change | Doesn't change | Updates the current page, with the data it was shown with |
+| `back(data)` | Changes | Moves back an entry | As the Back button |
 
-To show a new page and push the url onto the history stack (a la a normal brower hyperlink click), use the `navigate(url, data, checkBeforeHide = true)` method.
+`url` is a path, with any query string and hash, such as `/things/1?tab=history`. `navigate('#notes')` is short for the
+current URL with that hash. `data` is optional, and given to the page along with its parameters.
 
-`url` is the URL of the page to show
+Each returns once it's started, rather than when the page is showing, except `replace()` and `show()`, which return a promise of
+the page shown.
 
-`data` is optional data to pass to the page
+`replace()` with the URL of the entry before the current one collapses the two, rather than leaving two neighbouring entries for
+the same page.
 
-`checkBeforeHide` defaults to true, and causes the current page's `beforeHide` method to be called before hiding the current page and showing the next
+### Going to the same page
 
-### replace
+Going to another URL for the page which is showing updates it, rather than hiding and showing it. This is what happens when
+only the query string or hash changes, and with `cacheMarkupBy: 'route'`, for any URL of the route.
 
-To show a new page and replace the current url (removing any evidence in history) use the `replace(url, data)` function.
+## Back, forward and reload
 
-`url` is the URL of the page to show
+Page Manager follows the browser's Back and Forward buttons, showing the right page for the entry with the data it had, and the
+`back` or `fwd` action. Jumping several entries at once, from the buttons' menus, works the same way.
 
-`data` is optional data to pass to the page
+**Reloading** shows the current page afresh, with action `load`, and keeps the entries around it, so Back and Forward still work.
 
-Note: this doesn't currently support `beforeHide` checks. This is a known limitation.
+**Typing an address**, or following a link from elsewhere, adds an entry after the current one, as in any website, discarding any
+entries which were ahead.
 
-### show
+**Going back across a page load**, such as to before a reload, works whether or not the browser restored the page from its
+back/forward cache.
 
-To show a new page and keep the current url use the `show(url, data)` function.
+This relies on session storage. Without it, history works only until the page is next loaded.
 
-`url` is the URL of the page to show
+There are currently defects in going back to the first entry after a reload (A2), going forward after replacing an entry (A3),
+pressing buttons in quick succession (A4), hash changes made by the browser itself (A11), and going back and forward across page
+loads (A13). See [ARCHITECTURE.md](ARCHITECTURE.md).
 
-`data` is optional data to pass to the page
+## Unsaved changes
 
-Note: this doesn't currently support `beforeHide` checks. This is a known limitation.
+To ask before leaving a page, such as a form with unsaved changes, give the page a `beforeHide` method, and Page Manager a
+`beforeHide` option to ask with:
 
-### back
-
-To manually trigger a backwards (in history) page navigation, use the `back(data, checkBeforeHide)` method.
-
-`data` is optional data to pass to the page
-
-`checkBeforeHide` defaults to true, and causes the current page's `beforeHide` method to be called before hiding the current page and showing the next
-
-### beforeHide
-
-If you wish to force the user to confirm a navigation away from the current page (e.g. to prevent losing unsaved changes in a form) you can use the `beforeHide` functionality.
-
-Define the `beforeHide` handler on the PageManager setup:
-
-```
+```js
 pageManager.init({
-	beforeHide: message => Promise.resolve(confirm(message))
+	beforeHide: message => showConfirmDialog(message)   // a promise of true to leave, or false to stay
 });
-```
 
-and then define page specific `beforeHide` behaviours:
-
-```
-pageManager.registerPage('edit-thing', '/thing/{thingId}/edit', class extends Page {
-	beforeHide = () => 'Are you sure?'
-});
-```
-
-## History manipulation
-
-Sometimes in application-style webapps it's convenient to remove pages from the browser's history.
-
-Say you have a form to create a new Thing, and your navigation path looks like this:
-
-```
-Home -> Add New Thing -> View Newly Added Thing
-```
-
-Traditionally, if you press Back when on the last page, you'd go back to the `Add New Thing` page. This is probably undesireable, you really want to go back to `Home`. In this case, make the navigation from `Add New Thing` to `View Newly Added Thing` use `replace(url, data)` instead of `navigate(url, data)`.
-
-However, what if you have multiple steps to add a new thing, like a wizard.
-
-```
-Home -> Add New Thing Step 1 -> Add New Thing Step 2 -> Add New Thing Step 3 -> View Newly Added Thing
-```
-
-In this case, you want to use `removeHistory(predicate)`. This will rewind history until `predicate` no longer matches and then re-add the current page onto the end of the history stack, thus splicing any matched history entries from the record.
-
-`predicate` must be a function of the following form:
-
-```
-function(historyEntry, index) {
-	return <bool>
+class EditThingPage {
+	beforeHide() {
+		return this.changed ? 'You have unsaved changes. Leave anyway?' : null;
+	}
 }
 ```
 
-A `historyEntry` looks like this:
+Before leaving a page, Page Manager calls its `beforeHide()`. If that returns a message, Page Manager calls the `beforeHide`
+option with it, and only leaves if that resolves to `true`.
 
-```
-{
-	uid: 123 // internal unique state id, not very useful to you,
-	data: {} // this is the data associated with the page that was shown (i.e. what was passed to `show(opts)`)
-	page: <Page> // this is the instance of the Page class associated with this history entry
-}
-```
+This applies to `navigate()`, `back()`, and the browser's Back and Forward buttons. For Back and Forward, the browser has already
+moved by the time Page Manager knows, so it moves back again while it asks, then moves on again if confirmed.
 
-So if your url history was as below:
+When leaving the app altogether, by closing the tab, reloading or going to another site, the browser asks with its own prompt,
+as nothing else is possible then.
 
-```
-/
-/add-thing/step1
-/add-thing/step2
-/add-thing/step3
-/thing/1
-```
+To skip asking, such as having just saved, use `navigate(url, data, false)` or `back(data, false)`.
 
-then you might call `removeHistory()` like this:
+`replace()`, `show()` and `refresh()` don't ask.
 
-```
-removeHistory((entry, i) => {
-	return entry.data.route.path.indexOf('/add-thing/') == 0;
-})
-```
+There are currently defects in asking when jumping several entries (B1), after replacing an entry (A3), after removing history
+(B2), and when leaving the app (A15), when the browser doesn't ask.
 
+## Signing in
 
-### Refresh
+`pageInterrupt` is called before every page is shown, and can show another page instead, such as one for signing in:
 
-To refresh the current page with the data/opts it was originally shown with, call the `refresh()` method.
-
-## Initialising PageManager
-
-TO use Page Mangager you must initialise it by calling `init(options)`.
-
-### Default pages
-
-A loading page is always shown between page transitions, control the name of this (as used in `registerPage(name, route, page)`) with `loadingPageName`.
-
-Control the name of the 404 page with `error404PageName`
-
-Control the default page name with `defaultPageName`. This is the name of the page to show when authentication methods hves no other options and under extreme error conditions.
-
-```
-	loadingPageName: 'loading',
-	error404PageName: 'error-404',
-	defaultPageName: 'root',
-```
-
-### Authentication
-
-A major feature of PageManager is its handling of authenticated pages. To implement authentication, use the `pageInterrupt` option.
-This is a function that is called before fetching/booting/showing every page. Use it to see if the page needs authentication and handle authorization. You might do this like this:
-
-
-```
+```js
 pageManager.init({
-	pageInterrupt: route => {
-		if (route.pageClass.requireAuth && !currentUser)
-			return { url: pageManager.getPath('account-sign-in') };
+	pageInterrupt: async routeResult => {
+		if (routeResult.data.extra.requiresSignIn && !currentUser)
+			return { url: pageManager.getPath('sign-in') };
 		return null;
-	},
-	/// ...
-})
-```
-
-```
-pageManager.registerPage('secure-page', '/secure-page', class extends Page {
-		static requireAuth = true;
-})
-```
-
-#### Goals
-
-After being interrupted for authentication, you probably want to continue the user to where they were previously trying to get to (e.g. after signing in). To do this, use the following:
-
-```
-navigate('goal', { 
-	// optional
-	fallback: '/fallback/url'
-})
-```
-
-In the case that were was no goal (i.e. you went directly to the current page, it wasnt shown as an interruption) then the user will be navigated to the `fallack` url option. If you don't specify this then they will be sent to `'/'`.
-
-
-### Fetching page content
-
-PageManager is built so that it can lazily fetch page markup. To do this, use the following options:
-
-```
-registerPage({
-	name: 'view-thing',
-	route: '/things/{thingId}',
-	pageClass: class extends Page { },
-	loadMarkup: routeResult => {
-		return fetch('/pages/' + routeResult.name + '.html')
-			.then(r => r.text())
-			.then(html => {
-				var $div = document.createElement('div');
-				$div.innerHTML = html;
-				// Pages are assumed to have a single wrapping element
-				return $div.firstElementChild;
-			})
-			.then($template => {
-				pageTemplateCache[routeResult.pattern] = $template;
-				return $template;
-			});
 	}
 });
 
-	// Once a page has been fetched and rendered from its template, it needs attaching to the DOM. Use this options to control where it gets inserted.
-	attachMarkup: $html => document.body.appendChild($html),
-
-	// This method can be used to perform any common DOM manipulation or attaching of event listener that you'd like to perform on all fetched pages
-	prepareMarkup: $html => { },
+pageManager.registerPage({ name: 'my-account', route: '/account', extra: { requiresSignIn: true }, /* ... */ });
 ```
+
+It's given the route result, which has:
+
+| Property | |
+|---|---|
+| `name` | The page's name |
+| `path` | The URL's path |
+| `pattern` | The page's route |
+| `params` | The URL's parameters |
+| `data.extra` | The `extra` option the page was registered with |
+
+It returns `{ url }` to show that page instead, or nothing to carry on. It may return a promise.
+
+The interrupting page is shown with the same action as the original navigation. After a `navigate()`, its URL is in the address
+bar. After a page load, the requested URL stays in the address bar.
+
+Page Manager remembers the URL which was interrupted, called the goal. Once signed in, navigate to it:
+
+```js
+pageManager.navigate('goal', { fallback: '/account' });
+```
+
+This goes to the goal, with the data it was requested with. If there isn't one, such as when someone went to sign in of their
+own accord, it goes to `fallback`, or the default page. A goal is only used once.
+
+There is currently a defect in going back after signing in, when interrupted on a page load (A12).
+
+## Errors
+
+### Redirecting from a page
+
+A page can't call `navigate()` while it's being shown. To show a different page instead, such as when what it shows doesn't exist
+or isn't allowed, throw a `PageShowError` from `show()`:
+
+```js
+import { PageShowError } from '@trullock/page-manager';
+
+class ViewThingPage {
+	async show(opts) {
+		let thing = await getThing(opts.thingId);
+		if (!thing)
+			throw new PageShowError('/things', 'Thing not found', {}, 'replace');
+		// ...
+	}
+}
+```
+
+`new PageShowError(url, message, data, action)`:
+
+| Argument | |
+|---|---|
+| `url` | The URL of the page to show instead |
+| `message` | Optional. Describes the error |
+| `data` | Optional. Data for the page |
+| `action` | Optional. What to do with history. See below |
+
+| Action | Effect |
+|---|---|
+| `'replace'` | The failing page's entry is replaced by one for the new page, so going back doesn't return to the failing page. Usually what's wanted |
+| `'push'` | An entry is added for the new page after the failing page's |
+| Omitted | The new page is shown in place of the failing one, whose URL stays in the address bar, as with `show()` |
+
+This works however the page was reached: by `navigate()`, `replace()`, `show()`, `refresh()`, back, forward or a page load. If
+pages keep redirecting, such as a page redirecting to itself, the error page is shown after 10 redirects.
+
+There are currently defects with `'push'`, which leaves the failing page in history, so Back returns to it and it redirects again
+(A6), and with no action, after which the new page isn't hidden by the next navigation (A7).
+
+### The error page
+
+If showing a page fails for any other reason, such as an exception in its `boot()`, `show()` or `update()`, the page named by
+`errorPageName` (`'error'` by default) is shown in its place:
+
+```js
+pageManager.registerPage({
+	name: 'error',
+	route: '/error',
+	loadMarkup,
+	pageClass: class extends Page {
+		show(opts) {
+			this.$page.textContent = 'Something went wrong: ' + opts.error.message;
+			super.show(opts);
+		}
+	}
+});
+```
+
+- The URL of the page which failed stays in the address bar, so reloading, or coming back to it later, tries again.
+- The error page is given the error as `opts.error`, and the failing page's route as `opts.route`.
+- The error is also logged with `console.error`.
+- History carries on working as normal, with the error page recorded as what was shown.
+
+If there's no page with that name, or the error page fails too, nothing is shown in place of the failing page.
+
+### Unknown URLs
+
+A URL which doesn't match any route shows the page named by `error404PageName`, leaving the URL in the address bar.
+
+At present, an unknown URL does nothing, or leaves the loading page up on a page load (defect A1). This is to be fixed.
+
+## Removing history
+
+Sometimes history should forget pages, such as the steps of a wizard once it's finished, so that going back from the result
+returns to before the wizard:
+
+```
+/  →  /things/add/step-1  →  /things/add/step-2  →  /things/1
+```
+
+```js
+pageManager.removeHistory(entry => entry.data.route.path.startsWith('/things/add/'));
+```
+
+The predicate is called with each entry and its index, and returns `true` to remove it. Each entry has:
+
+| Property | |
+|---|---|
+| `data` | The data the page was shown with, including `route` |
+| `page` | The page instance. This may be missing for entries from before the last page load, as pages aren't saved |
+| `uid` | An internal id |
+
+You stay on the current page, and going back then misses out the removed entries. It returns a promise, resolved when it's done.
+
+Browsers can't remove history entries, so Page Manager goes back to the first entry and adds the others again, which takes a
+moment.
+
+**The second entry can't be removed.** Removing it would need going back before the first entry. If everything but the current
+entry is removed, an entry for the default page is left after it instead.
+
+For a single step, `replace()` is simpler: replacing the last step with the result removes the step from history.
+
+There are currently defects when not at the last entry (B4), at the first entry (B3), and from a page with unsaved changes (B2).
+
+## Caching
+
+Once a page has been made, it's kept, so going back to it is quick and it keeps its state.
+
+| `cacheMarkupBy` | Pages | Example, with route `/things/{thingId}` |
+|---|---|---|
+| `'path'` (default) | One for each URL path | `/things/1` and `/things/2` are separate pages, each booted once. The query and hash don't count |
+| `'route'` | One for all URLs of the route | `/things/1` and `/things/2` share a page, booted once, and shown again with new parameters |
+
+Paths are compared exactly, so case and trailing slashes count.
+
+A page's markup is loaded once for each route, then cloned for each page made from it.
+
+`purgeCache()` discards pages, calling their `destroy()` method, such as to reset the app on signing out. Pages whose class has a
+static `existingDomSelector` property have their markup left in the document. It should keep the loading page and current page,
+but at present discards them too, leaving nothing visible (B7).
 
 ## Events
 
-When the URL has changed (including the first-load of the page), a custom DOM event is fired.
+Page Manager fires `page-manager.url-changed` on `window` whenever the URL in the address bar changes, including on the first
+page load:
 
-```
-	window.addEventListener("page-manager.url-changed", e => {
-		console.log(e.detail.url);
-	});
+```js
+window.addEventListener('page-manager.url-changed', e => {
+	console.log(e.detail.url);
+});
 ```
 
-This can be useful for update the active link in navigations, for example.
+This is useful for highlighting the current link in a menu, or recording page views.
+
+## API reference
+
+| Export | |
+|---|---|
+| `registerPage(options)` | Registers a page. See [Registering pages](#registering-pages) |
+| `init(options)` | Starts Page Manager, showing the loading page. See [Starting up](#starting-up) |
+| `ready()` | Shows the first page, and starts following history |
+| `getPath(name, values)` | Builds a page's URL. `values` has its parameters, with query values under `query`, and the hash under `hash` |
+| `navigate(url, data, checkBeforeHide = true)` | Goes to a URL, adding a history entry. `url` can be `'goal'`, or just a hash |
+| `replace(url, data)` | Goes to a URL, changing the current history entry |
+| `show(url, data)` | Shows a page without changing the URL or history |
+| `refresh()` | Updates the current page |
+| `back(data, checkBeforeHide = true)` | Goes back an entry. `data` is added to the page's data |
+| `removeHistory(predicate)` | Removes history entries |
+| `purgeCache()` | Discards cached pages |
+| `printStack()` | Logs the stack to the console, for debugging |
+| `PageShowError` | Thrown by a page to show another page instead |
 
 ## Testing
 
@@ -362,8 +609,8 @@ npm run test:browser
 The second command downloads the browser, and is only needed once.
 
 Tests for known defects fail until they're fixed. Each test's name starts with its id, such as `[A2]`, which matches its
-instructions in [MANUAL.md](tests/browser/MANUAL.md) and, for defects, [ARCHITECTURE.md](ARCHITECTURE.md). A failing test
-says which step failed, and what the app's state was at the time.
+instructions in [MANUAL.md](tests/browser/MANUAL.md) and, for defects, [ARCHITECTURE.md](ARCHITECTURE.md). A failing test says
+which step failed, and what the app's state was at the time.
 
 These options can be set as environment variables:
 
@@ -396,8 +643,8 @@ Every test can also be followed by hand, to check what the automated version doe
 The app shows its pages on the left, and a panel on the right with links, buttons which call Page Manager, settings, and its
 live state: the URL, which pages are visible, Page Manager's stack, the page methods called, and any errors.
 
-Start each test in a new tab, and let each step finish before starting the next, unless a step says to act quickly. MANUAL.md
-explains the rest.
+Start each test in a new tab, and let each step finish before starting the next, unless a step says to act quickly.
+MANUAL.md explains the rest.
 
 ### Changing the tests
 
@@ -409,3 +656,43 @@ npm run test:manual
 ```
 
 [tests/browser/README.md](tests/browser/README.md) has more detail.
+
+## Changelog
+
+Each release lists what's changed. **Upgrading** says what to change in an app, for breaking changes and for behaviour which an
+app might rely on.
+
+### Unreleased
+
+This includes breaking changes, so is intended to be released as 2.0.0.
+
+**Upgrading**
+
+- **Router 2.** Page Manager now uses [@trullock/router 2](https://github.com/trullock/node-packages/tree/main/router#changelog),
+  which changes how URLs are matched and built:
+  - **Trailing slashes matter.** `/things/` no longer matches `/things`. Check links and redirects for trailing slashes, and
+    remember links from outside the app, such as in emails.
+  - **Parameters are decoded.** Remove any `decodeURIComponent()` of parameters, or values containing `%` will be decoded
+    twice.
+  - **`getPath()` encodes values.** Don't encode them first. Query values go under `query`, as in
+    `getPath('list', { query: { page: 2 } })`.
+  - **Case matters for caching.** `/things/AbC` and `/things/abc` are now separate pages.
+  - **`hash`, `query` and `__proto__` can't be route parameters.** `registerPage()` throws for routes with them.
+  - **Invalid routes throw**, such as optional parameters other than at the end.
+- **The error page.** When a page fails unexpectedly, the page named by `errorPageName` (`'error'` by default) is now shown,
+  given the error as `opts.error`. Previously the loading page was left up. If the app has a page called `error`, it will be
+  used, so check that it copes with being shown this way. To not have an error page, set `errorPageName` to a name which isn't
+  registered.
+- **`PageShowError` works everywhere.** It's now handled after `replace()`, `show()`, `refresh()`, and `navigate()` after
+  confirming unsaved changes. `replace()` and `show()` now resolve with the page shown, rather than rejecting.
+- **Redirect loops.** A page which keeps redirecting now shows the error page after 10 redirects, rather than looping forever.
+
+**Fixed**
+
+- Removing history, or collapsing entries with `replace()`, after a reload no longer throws and breaks history (A5)
+- The loading page is no longer left up after an unexpected error (A14)
+- Going back through a page which failed, or navigating after a page failed to load, no longer throws (E7, E8)
+
+### Earlier versions
+
+Changes before 2.0.0 weren't recorded.

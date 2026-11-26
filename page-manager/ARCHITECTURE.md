@@ -82,6 +82,18 @@ rewrites history without the current frame.
 History changes **before** `show()` runs. If `show()` throws, the failing page already has an entry, which
 is why a `PageShowError` redirect usually specifies `replace`.
 
+### Failures
+
+`showPage` catches anything thrown while showing (`showRoute`), and records in `progress` how far it got:
+
+- **`PageShowError`**: `showRedirect` shows the page asked for, with the action asked for. On a page load, the browser has
+  already made an entry, so it's shown as a load, then the entry replaced if asked. After 10 redirects (`event.redirects`) the
+  error is treated as unexpected. A redirect skips the same-page check, as the page it would stay on is the one which failed.
+- **Anything else**: `showErrorPage` shows the page named by `errorPageName`, given `data.error`. It hides the current page if
+  that hadn't happened yet, makes the history change if that hadn't happened yet, and records the error page as the frame's
+  page, keeping the failing URL and data, so that returning to the frame tries again. Without an error page, or if it fails,
+  the loading page is hidden and the original error thrown.
+
 ## Back and forward
 
 `popstate` finds the frame by `e.state.uid`, or for null state walks back from `stackPointer` to a frame
@@ -171,11 +183,11 @@ Both use the base page to restore `opts.scrollY` or scroll to `opts.route.params
 | A12 | Goal data carries its old event, so its frame looks like a load | Interrupted hard load, sign in, `goal`, Back: pointer and page stay on the secure page | Yes |
 | A13 | An address bar load is assumed to truncate the future, though it may be a Back/Forward across documents | Without the back/forward cache: `/a`, `/b`, hard load `/c`, `/d`, then Back and Forward through all: frame `/d` is lost, and reaching it throws (compounded by A2). Works when pages are restored from the cache | Yes |
 | A13-typed | With null state, a page restored by the back/forward cache is assumed to be at pointer + 1, and one loaded afresh to be new | Typed `/a`, `/b`, `/c`, then Back: pointer beyond the end, or an entry added | Yes |
-| A14 | Failed `show` skips `hideLoading` | Any error other than a handled `PageShowError`: loading page stays up | Yes |
+| A14 | ~~Failed `show` skips `hideLoading`~~ **Fixed**: the page named by `errorPageName` is shown instead, or nothing if there isn't one | Any error other than a handled `PageShowError`: the loading page stayed up | Yes |
 | A15 | Unload prompt calls `preventDefault` after `await` | Leaving the site with unsaved changes: no prompt | Yes |
 
-E7 and E8 are related to A14. After a failed back, the frame's page is forgotten, and the next popstate throws. After a failed
-page load there is no current frame, so `navigate` throws.
+E7 and E8, related to A14, are **fixed**. After a failed back, the frame's page was forgotten, and the next popstate threw. After
+a failed page load there was no current frame, so `navigate` threw. Now the error page becomes the frame's page in both cases.
 
 ### B: less likely
 
@@ -190,7 +202,7 @@ page load there is no current frame, so `navigate` throws.
 | B7 | `purgeCache` removes the loading page and pages still in use | The next `navigate` throws, with nothing visible | Yes |
 | B8 | Two unknown URLs in a row share the 404 path, so the second gets `update` | Hidden by A1. Confirmed with A1 fixed in a copy | Yes |
 | B9 | A uid missing from the stack leaves pointer/context as `-1`/`null` | Throws, as in A13 | Yes |
-| B10 | No `PageShowError` recovery for `replace`, `refresh`, `show`, or a `navigate` continued after `beforeHide` | Unhandled rejection, and the loading page stays up | Yes |
+| B10 | ~~No `PageShowError` recovery for `replace`, `refresh`, `show`, or a `navigate` continued after `beforeHide`~~ **Fixed**: recovery is in `showPage`, so applies to all | Unhandled rejection | Yes |
 | B11 | `replace` and `refresh` ignore `beforeHide` | Documented limitation for `replace` | Yes |
 
 ### Checked and found to work

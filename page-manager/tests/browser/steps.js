@@ -62,7 +62,7 @@ export const signIn = () => step('On the sign-in page, click **Sign in**.', t =>
 export const clearLog = button('clear', 'Clear log');
 
 export const setting = (name, on) => step(
-	`In **Settings**, ${on ? 'tick' : 'untick'} **${{ signedIn: 'signed in', unsaved: 'unsaved changes', noCache: 'prevent back/forward cache' }[name]}**.`,
+	`In **Settings**, ${on ? 'tick' : 'untick'} **${{ signedIn: 'signed in', unsaved: 'unsaved changes', noCache: 'prevent back/forward cache', noErrorPage: 'no error page' }[name]}**.`,
 	t => t.page.setChecked(`[data-setting=${name}]`, on));
 
 export const answer = choice => step(
@@ -90,6 +90,7 @@ export const pause = ms => step(`Wait about ${ms / 1000} seconds.`, t => t.page.
 // url, page, title, dialog, scroll
 // stack: array of urls, with the current one starting with ">"
 // params: some of the visible page's params
+// error: the error message shown by the error page
 // calls: page methods called since the log was last cleared
 // events: urls of url-changed events since the log was last cleared
 // dom: number of copies of a page in the DOM, by name
@@ -110,6 +111,7 @@ export function expect(expected)
 	else if (expected.frameUrl) say(`the **Stack** entry marked \`>\` is \`${expected.frameUrl}\``);
 	else if (expected.frameUrl !== null) say('the **Stack** entry marked `>` is the same as the address bar');
 	if ('params' in expected) say(`**Params** includes ${Object.entries(expected.params).map(([k, v]) => `\`${k}: ${JSON.stringify(v)}\``).join(', ')}`);
+	if ('error' in expected) say(`**Error** is \`${expected.error}\``);
 	if ('boot' in expected) say(`**Booted** says \`booted for ${expected.boot}\``);
 	if ('calls' in expected) say(`**Log** is ${expected.calls.length ? expected.calls.map(c => `\`${c}\``).join(', ') : 'empty'}`);
 	if ('callsAnyOrder' in expected) say(`**Log** is, in any order, ${expected.callsAnyOrder.map(c => `\`${c}\``).join(', ')}`);
@@ -150,6 +152,7 @@ export function expect(expected)
 				else if (expected.frameUrl !== null)
 					check('Current stack entry', s.stack.find(f => f.startsWith('>'))?.slice(1), expected.frameUrl ?? s.url);
 				for (let [key, value] of Object.entries(expected.params || {})) check(`Param ${key}`, s.params?.[key], value);
+				if ('error' in expected) check('Error', s.error, expected.error);
 				if ('boot' in expected) check('Booted', s.boot, 'booted for ' + expected.boot);
 				if ('calls' in expected) check('Log', s.log, expected.calls);
 				if ('callsAnyOrder' in expected) check('Log (sorted)', [...s.log].sort(), [...expected.callsAnyOrder].sort());

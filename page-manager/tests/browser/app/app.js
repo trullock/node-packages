@@ -72,6 +72,7 @@ function add(name, routes, behaviour = {})
 
 		async update(opts) {
 			record('update', name, opts);
+			await behaviour.update?.(opts);
 			this.render(opts);
 		}
 
@@ -121,20 +122,25 @@ add('lazy', '/lazy', { lazy: true });
 add('filters', '/filters');
 add('dirty', '/dirty', { dirty: true });
 add('dirty2', '/dirty2', { dirty: true });
-add('error', '/error');
+add('forbidden', '/forbidden');
+// the default errorPageName
+add('error', '/error', { html: '<p>Error: <span class="error"></span></p>', show(opts) { document.querySelector('[data-page=error] .error').textContent = opts.error?.message; } });
 add('secure', '/secure', { options: { extra: { auth: true } } });
 add('sign-in', '/sign-in', { html: '<button data-do="signIn">Sign in</button>' });
 add('fail-replace', '/fail-replace', fail('/', 'Failed', {}, 'replace'));
 add('fail-replace-a', '/fail-replace-a', fail('/a', 'Failed', {}, 'replace'));
-add('fail-push', '/fail-push', fail('/error', 'Failed', {}, 'push'));
+add('fail-push', '/fail-push', fail('/forbidden', 'Failed', {}, 'push'));
 add('fail-show', '/fail-show', fail('/a', 'Failed'));
 add('crash', '/crash', { show() { throw new Error('crash'); } });
 add('crash-boot', '/crash-boot', { boot() { throw new Error('crash in boot'); } });
+add('crash-update', '/crash-update', { update() { throw new Error('crash in update'); } });
+add('fail-to-crash', '/fail-to-crash', fail('/crash', 'Failed', {}, 'replace'));
+add('loop', '/loop', fail('/loop', 'Failed', {}, 'replace'));
 
 // --- panel ---
 
 const links = ['/', '/a', '/b', '/c', '/d', '/item/1', '/item/2', '/item/AbC', '/item/aBc', '/shared/1', '/shared/2', '/multi/one', '/multi/two/2', '/lazy',
-	'/filters', '/slow1', '/slow2', '/slow3', '/slow-load', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/crash', '/crash-boot', '/nowhere', '/a/'];
+	'/filters', '/slow1', '/slow2', '/slow3', '/slow-load', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/crash', '/crash-boot', '/crash-update', '/fail-to-crash', '/loop', '/nowhere', '/a/'];
 $('#links').innerHTML = links.map(url => `<a href="${url}">${url}</a>`).join(' ');
 
 document.addEventListener('click', e => {
@@ -219,6 +225,7 @@ function getState()
 		stackError: stack.error,
 		params: params ? JSON.parse(params) : null,
 		boot: $page?.querySelector('.boot').textContent ?? null,
+		error: $page?.querySelector('.error')?.textContent ?? null,
 		dialog: $('#dialog').style.display == 'block' ? $('#dialog p').textContent : null,
 		scroll: Math.round(window.scrollY),
 		historyState: history.state,
@@ -242,6 +249,7 @@ setInterval(() => {
 		`Stack pointer:  ${s.pointer}`,
 		`Params:         ${JSON.stringify(s.params)}`,
 		`Booted:         ${s.boot}`,
+		`Error:          ${s.error}`,
 		`history.state:  ${JSON.stringify(s.historyState)}`,
 		`Scroll:         ${s.scroll}`,
 		`Pages in DOM:   ${JSON.stringify(s.domCounts)}`,
@@ -258,6 +266,8 @@ setInterval(() => {
 await pageManager.init({
 	attachMarkup: $html => { counts.attachMarkup++; $('#pages').append($html); },
 	prepareMarkup: () => { counts.prepareMarkup++; },
+	// to try it without an error page. Otherwise it's the default, "error"
+	...(settings.get('noErrorPage') ? { errorPageName: 'no-such-page' } : {}),
 	pageInterrupt: async route => route.data.extra.auth && !settings.get('signedIn') ? { url: pageManager.getPath('sign-in') } : null,
 	beforeHide: message => new Promise(resolve => {
 		answer = resolve;

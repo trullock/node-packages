@@ -19,6 +19,7 @@ let options = {
 	prepareMarkup: $html => { },
 	loadingPageName: 'loading',
 	error404PageName: 'error-404',
+	errorPageName: 'error',
 	defaultPageName: 'root',
 	beforeHide: null
 }
@@ -147,8 +148,122 @@ async function showPage(url, data, event)
 		goal = { url, data };
 		return showPage(interrupt.url, null, event);
 	}
-	
 
+	// how far it got, for handling errors
+	let progress = { history: false, hidden: false, current: stack[stackPointer]?.page };
+
+	try
+	{
+		return await showRoute(routeResult, url, data, event, progress);
+	}
+	catch(e)
+	{
+		if (e instanceof PageShowError && (event.redirects || 0) < MAX_REDIRECTS)
+			return showRedirect(e, event);
+
+		console.error(e);
+		return showErrorPage(e, routeResult, url, data, event, progress);
+	}
+}
+
+// beyond this, a page redirecting is assumed to be going round in circles
+const MAX_REDIRECTS = 10;
+
+// shows the page a PageShowError asks for instead
+async function showRedirect(e, event)
+{
+	let redirects = (event.redirects || 0) + 1;
+
+	if (event.action != 'load')
+		return showPage(e.url, e.data, { action: e.action || 'show', distance: 0, redirects });
+
+	// on a page load, the browser has already made an entry for the requested url
+	let page = await showPage(e.url, e.data, { action: 'load', distance: 0, redirects });
+	if (e.action == 'replace')
+		await handleHistoryAction({ action: e.action }, e.url, e.data, page);
+	return page;
+}
+
+// Shows the page named by options.errorPageName in place of one which couldn't be shown, leaving the requested url in the
+// address bar, so that reloading or coming back to it tries again. The page is given the error as data.error. Without an
+// error page, or if it fails too, the original error is thrown.
+async function showErrorPage(error, routeResult, url, data, event, progress)
+{
+	let errorPage = null;
+
+	try
+	{
+		if (!router.routesByName[options.errorPageName] || routeResult.name == options.errorPageName)
+			throw error;
+
+		let errorRoute = router.parse(router.interpolate(options.errorPageName, {}));
+		let errorData = {
+			...errorRoute.params,
+			error,
+			route: data.route,
+			event,
+			originalEvent: event
+		};
+
+		errorPage = (pageCache[errorRoute.path] || pageCache[errorRoute.pattern])?.page
+			|| await loadPage(errorRoute, errorData);
+
+		// such as when updating the current page failed
+		if (!progress.hidden && progress.current && progress.current != errorPage)
+			await Promise.resolve(progress.current.hide(event));
+
+		await doShow(errorPage, errorData);
+	}
+	catch(e)
+	{
+		// whatever went wrong, the loading page mustn't be left up. Not hiding it isn't worth hiding the original error for
+		await Promise.resolve().then(hideLoading).catch(() => {});
+		throw error;
+	}
+
+	await hideLoading();
+
+	// record where we are, with the error page as the one which is showing
+	if (event.action == 'load')
+		completeLoad(data, errorPage);
+	else if (!progress.history)
+		await handleHistoryAction(event, url, data, errorPage);
+	else if (stack[stackPointer])
+		stack[stackPointer].page = errorPage;
+
+	return errorPage;
+}
+
+// records a page load in the stack
+function completeLoad(data, page)
+{
+	// clean initial load
+	if (stackPointer == -1)
+	{
+		stack.push({ uid: 0, data, page });
+		stackPointer = 0;
+	}
+	// page refresh
+	else if(stack[stackPointer].data.route.url == data.route.url)
+	{
+		stack[stackPointer].page = page;
+		stack[stackPointer].data = data;
+	}
+	// page replacement via address bar
+	else
+	{
+		stack.splice(stackPointer + 1, stack.length - stackPointer);
+		let newUid = getNewUid()
+		stack.push({ uid: newUid, data, page });
+		stackPointer++;
+	}
+
+	// set initial page
+	emitUrlChanged(window.location.pathname + window.location.search + window.location.hash);
+}
+
+async function showRoute(routeResult, url, data, event, progress)
+{
 	var getPage = null
 	if (pageCache[routeResult.path])
 		getPage = pageCache[routeResult.path].page;
@@ -166,29 +281,7 @@ async function showPage(url, data, event)
 		await doShow(page, data);
 		await hideLoading();
 
-		// clean initial load
-		if (stackPointer == -1)
-		{
-			stack.push({ uid: 0, data, page });
-			stackPointer = 0;
-		}
-		// page refresh
-		else if(stack[stackPointer].data.route.url == data.route.url)
-		{
-			stack[stackPointer].page = page;
-			stack[stackPointer].data = data;
-		}
-		// page replacement via address bar
-		else
-		{
-			stack.splice(stackPointer + 1, stack.length - stackPointer);
-			let newUid = getNewUid()
-			stack.push({ uid: newUid, data, page });
-			stackPointer++;
-		}
-
-		// set initial page
-		emitUrlChanged(window.location.pathname + window.location.search + window.location.hash);
+		completeLoad(data, page);
 
 		// handle beforehide for initial page loads
 		window.addEventListener("beforeunload", async e => {
@@ -208,8 +301,10 @@ async function showPage(url, data, event)
 
 	let currentState = stack[stackPointer];
 
-	// if we're staying on the same page, usually caused by a hash change
-	if (currentState.data.route.path == routeResult.path) {
+	// if we're staying on the same page, usually caused by a hash change. Not when redirected, as the page we'd be staying on
+	// is the one which failed, so isn't showing
+	if (currentState.data.route.path == routeResult.path && !event.redirects) {
+		progress.history = true;
 		handleHistoryAction(event, url, data, currentState.page);
 		const page = await getPage;
 		await doUpdate(page, data);
@@ -226,7 +321,9 @@ async function showPage(url, data, event)
 	]);
 
 	const page = results[1];
+	progress.hidden = true;
 
+	progress.history = true;
 	handleHistoryAction(event, url, data, page);
 
 	await doShow(page, data);
@@ -405,18 +502,7 @@ window.addEventListener('pageshow', function(event) {
 export async function ready()
 {
 	// TODO: why isnt this awaited?
-	showPage(window.location.pathname + window.location.search + window.location.hash, null, { action: 'load', distance: 0 }).catch(e => {
-		console.error(e);
-		
-		if (e instanceof PageShowError)
-		{
-			return showPage(e.url, e.data, { action: 'load', distance: 0 }).then(async page => {
-				if(e.action == 'replace')
-					await handleHistoryAction({ action: e.action }, e.url, e.data, page);
-				return page;
-			});
-		}
-	});
+	showPage(window.location.pathname + window.location.search + window.location.hash, null, { action: 'load', distance: 0 }).catch(e => console.error(e));
 
 	async function handlePopstate(context, direction, distance) {
 
@@ -430,14 +516,10 @@ export async function ready()
 			Object.assign(context.data, backData);
 		backData = {};
 
-		showPage(context.data.route.url, context.data, { action: direction, distance }).catch(e => {
-			console.error(e);
-			if (e instanceof PageShowError)
-				return showPage(e.url, e.data, { action: e.action || 'show' });
-		}).then(page => {
+		showPage(context.data.route.url, context.data, { action: direction, distance }).then(page => {
 			// set page as it can be missing in the case of refreshes
 			context.page = page;
-		})
+		}).catch(e => console.error(e));
 	}
 
 	function handleBeforeHidePart1(lastNavDirection) {
@@ -601,17 +683,13 @@ export function navigate(url, data, checkBeforeHide = true) {
 		if (interrupt) {
 			options.beforeHide(interrupt).then(result => {
 				if (result)
-					doNavigate(url, data);
+					doNavigate(url, data).catch(e => console.error(e));
 			});
 			return;
 		}
 	}
 
-	doNavigate(url, data).catch(e => {
-		console.error(e);
-		if (e instanceof PageShowError)
-			return showPage(e.url, e.data, { action: e.action || 'show' });
-	});
+	doNavigate(url, data).catch(e => console.error(e));
 }
 
 export function replace(url, data) {

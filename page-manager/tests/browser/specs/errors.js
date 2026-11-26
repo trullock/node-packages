@@ -69,7 +69,7 @@ scenario({
 	steps: [
 		s.open('/a'),
 		s.link('/fail-push'),
-		s.expect({ url: '/error', page: 'error' })
+		s.expect({ url: '/forbidden', page: 'forbidden' })
 	]
 });
 
@@ -109,8 +109,7 @@ scenario({
 
 scenario({
 	id: 'B10', title: 'replace() to a page which redirects',
-	why: 'A `PageShowError` should be handled however you get to the page.',
-	now: 'An unhandled rejection, and the loading page stays up. Only `navigate()`, back, forward and page loads handle it.',
+	why: 'A \`PageShowError\` should be handled however you get to the page.',
 	steps: [
 		s.open('/b'), s.link('/c'),
 		s.replace('/fail-replace-a'),
@@ -119,9 +118,18 @@ scenario({
 });
 
 scenario({
+	id: 'B10-show', title: 'show() of a page which redirects',
+	why: 'As B10.',
+	steps: [
+		s.open('/b'),
+		s.show('/fail-replace-a'),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a'] })
+	]
+});
+
+scenario({
 	id: 'B10-confirmed', title: 'Leaving unsaved changes for a page which redirects',
 	why: 'As B10. Navigating after confirming is a separate path through the code.',
-	now: 'An unhandled rejection, and the loading page stays up.',
 	steps: [
 		s.open('/b'), s.link('/dirty'),
 		s.link('/fail-replace-a'),
@@ -131,58 +139,124 @@ scenario({
 });
 
 scenario({
-	id: 'A14', title: 'An unexpected error doesn\'t leave the loading page up',
-	why: 'There\'s no page to show, but the loading page suggests that something\'s still happening.',
-	now: 'The loading page stays up, until you go elsewhere.',
+	id: 'A14', title: 'An unexpected error shows the error page',
+	why: 'A page whose \`show\` throws something other than a \`PageShowError\` is replaced by the page named by \`errorPageName\` (by default "error"), which is given the error. The requested URL stays in the address bar, so that reloading tries again.',
 	steps: [
 		s.open('/a'),
+		s.link('/crash'),
+		s.expect({ url: '/crash', page: 'error', error: 'crash', stack: ['/a', '>/crash'] })
+	]
+});
+
+scenario({
+	id: 'A14-boot', title: 'An unexpected error in boot shows the error page',
+	why: 'As A14, where the page couldn\'t even be made.',
+	steps: [
+		s.open('/a'),
+		s.link('/crash-boot'),
+		s.expect({ url: '/crash-boot', page: 'error', error: 'crash in boot', stack: ['/a', '>/crash-boot'] })
+	]
+});
+
+scenario({
+	id: 'A14-load', title: 'An unexpected error on a page load shows the error page',
+	why: 'As A14, when arriving directly.',
+	steps: [
+		s.open('/crash'),
+		s.expect({ url: '/crash', page: 'error', error: 'crash', stack: ['>/crash'] })
+	]
+});
+
+scenario({
+	id: 'A14-update', title: 'An unexpected error updating the current page shows the error page',
+	why: 'As A14, for a page which fails when its query changes. The page should be hidden, as the error page is shown in its place.',
+	steps: [
+		s.open('/a'), s.link('/crash-update'),
+		s.navigate('/crash-update?x=1'),
+		s.expect({ url: '/crash-update?x=1', page: 'error', error: 'crash in update', stack: ['/a', '/crash-update', '>/crash-update?x=1'] }),
+		s.back(),
+		s.expect({ url: '/crash-update', page: 'error', error: 'crash in update', stack: ['/a', '>/crash-update', '/crash-update?x=1'] })
+	]
+});
+
+scenario({
+	id: 'A14-replace', title: 'An unexpected error from replace() shows the error page',
+	why: 'As A14, for a replaced entry.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.replace('/crash'),
+		s.expect({ url: '/crash', page: 'error', error: 'crash', stack: ['/a', '>/crash'] })
+	]
+});
+
+scenario({
+	id: 'A14-redirect', title: 'A redirect to a page which fails shows the error page',
+	why: 'The page a \`PageShowError\` redirects to can itself fail.',
+	steps: [
+		s.open('/a'),
+		s.link('/fail-to-crash'),
+		s.expect({ url: '/crash', page: 'error', error: 'crash', stack: ['/a', '>/crash'] })
+	]
+});
+
+scenario({
+	id: 'A14-loop', title: 'A page which redirects to itself shows the error page',
+	why: 'Rather than going round in circles forever.',
+	steps: [
+		s.open('/a'),
+		s.link('/loop'),
+		s.expect({ url: '/loop', page: 'error', error: 'Failed', stack: ['/a', '>/loop'] })
+	]
+});
+
+scenario({
+	id: 'E9', title: 'Reloading the error page tries again',
+	why: 'The address bar has the URL of the page which failed, so reloading tries it again, and here it fails again.',
+	steps: [
+		s.open('/a'), s.link('/crash'),
+		s.clearLog(),
+		s.reload(),
+		s.expect({ url: '/crash', page: 'error', error: 'crash', stack: ['/a', '>/crash'], calls: ['boot crash', 'show crash (load)', 'boot error', 'show error (load)'] })
+	]
+});
+
+scenario({
+	id: 'E10', title: 'Without an error page, an unexpected error leaves nothing visible',
+	why: 'If there\'s no page with the name given by \`errorPageName\`, there\'s nothing to show. The loading page still mustn\'t be left up.',
+	steps: [
+		s.open('/a'),
+		s.setting('noErrorPage', true),
+		s.reload(),
 		s.link('/crash'),
 		s.expect({ notLoading: true, frameUrl: null, allowErrors: true })
 	]
 });
 
 scenario({
-	id: 'A14-boot', title: 'An unexpected error in boot doesn\'t leave the loading page up',
-	why: 'As A14, where the page couldn\'t even be made.',
-	now: 'The loading page stays up, until you go elsewhere.',
-	steps: [
-		s.open('/a'),
-		s.link('/crash-boot'),
-		s.expect({ notLoading: true, frameUrl: null, allowErrors: true })
-	]
-});
-
-scenario({
-	id: 'A14-load', title: 'An unexpected error on a page load doesn\'t leave the loading page up',
-	why: 'As A14, when arriving directly.',
-	now: 'The loading page stays up.',
-	steps: [
-		s.open('/crash'),
-		s.expect({ notLoading: true, frameUrl: null, allowErrors: true })
-	]
-});
-
-scenario({
-	id: 'E7', title: 'Navigating works after an unexpected error',
-	why: 'One broken page shouldn\'t break the app. Going back here passes through the broken page again.',
-	now: 'Going back to `/crash` fails again, and forgets that entry\'s page. The next Back causes an uncaught error, and page a never appears.',
+	id: 'E7', title: 'Back and forward through a page which fails',
+	why: 'One broken page shouldn\'t break the app. Going back passes through the broken page again, which fails again.',
 	steps: [
 		s.open('/a'),
 		s.link('/crash'),
 		s.link('/b'),
-		s.expect({ url: '/b', page: 'b', allowErrors: true }),
-		s.back(), s.back(),
-		s.expect({ url: '/a', page: 'a', allowErrors: true })
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '/crash', '>/b'] }),
+		s.back(),
+		s.expect({ url: '/crash', page: 'error', error: 'crash', stack: ['/a', '>/crash', '/b'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/crash', '/b'] }),
+		s.jump(2),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '/crash', '>/b'] })
 	]
 });
 
 scenario({
 	id: 'E8', title: 'Navigating works after an unexpected error on a page load',
 	why: 'As E7, when arriving directly.',
-	now: 'Nothing happens, as page manager has no current page to navigate from.',
 	steps: [
 		s.open('/crash'),
 		s.link('/b'),
-		s.expect({ url: '/b', page: 'b', allowErrors: true })
+		s.expect({ url: '/b', page: 'b', stack: ['/crash', '>/b'] }),
+		s.back(),
+		s.expect({ url: '/crash', page: 'error', stack: ['>/crash', '/b'] })
 	]
 });

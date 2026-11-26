@@ -33,7 +33,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Replacing](#replacing) (7, 2 known to fail)
 - [Staying on the same page](#staying-on-the-same-page) (10, 5 known to fail)
 - [Reloading and page loads](#reloading-and-page-loads) (17, 5 known to fail)
-- [Pages which fail](#pages-which-fail) (16, 10 known to fail)
+- [Pages which fail](#pages-which-fail) (23, 3 known to fail)
 - [Unsaved changes](#unsaved-changes) (19, 4 known to fail)
 - [Signing in](#signing-in) (9, 1 known to fail)
 - [Removing history](#removing-history) (13, 4 known to fail)
@@ -1282,8 +1282,8 @@ One of the real apps pushes its "forbidden" and "not found" pages.
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/fail-push`.
 3. **Check that:**
-   - the address bar shows `/error`
-   - **Visible pages** is only `error`, and that's the page you see
+   - the address bar shows `/forbidden`
+   - **Visible pages** is only `forbidden`, and that's the page you see
    - the **Stack** entry marked `>` is the same as the address bar
    - **Errors** is empty
 
@@ -1335,8 +1335,6 @@ The page which is actually visible is the one to hide.
 
 ### B10: replace() to a page which redirects
 
-**Known to fail.**
-
 A `PageShowError` should be handled however you get to the page.
 
 1. Open a **new tab** (so that it has no history) and go to `/b`.
@@ -1348,11 +1346,19 @@ A `PageShowError` should be handled however you get to the page.
    - **Stack** is `/b  >/a` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** An unhandled rejection, and the loading page stays up. Only `navigate()`, back, forward and page loads handle it.
+### B10-show: show() of a page which redirects
+
+As B10.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Commands**, type `/fail-replace-a` into the box and click **show(value)**.
+3. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a` (`>` marks the current entry)
+   - **Errors** is empty
 
 ### B10-confirmed: Leaving unsaved changes for a page which redirects
-
-**Known to fail.**
 
 As B10. Navigating after confirming is a separate path through the code.
 
@@ -1366,51 +1372,135 @@ As B10. Navigating after confirming is a separate path through the code.
    - **Stack** is `/b  /dirty  >/a` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** An unhandled rejection, and the loading page stays up.
+### A14: An unexpected error shows the error page
 
-### A14: An unexpected error doesn't leave the loading page up
-
-**Known to fail.**
-
-There's no page to show, but the loading page suggests that something's still happening.
+A page whose `show` throws something other than a `PageShowError` is replaced by the page named by `errorPageName` (by default "error"), which is given the error. The requested URL stays in the address bar, so that reloading tries again.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/crash`.
 3. **Check that:**
-   - the `loading` page isn't one of the **Visible pages**
+   - the address bar shows `/crash`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  >/crash` (`>` marks the current entry)
+   - **Error** is `crash`
+   - **Errors** is empty
 
-**What happened instead:** The loading page stays up, until you go elsewhere.
-
-### A14-boot: An unexpected error in boot doesn't leave the loading page up
-
-**Known to fail.**
+### A14-boot: An unexpected error in boot shows the error page
 
 As A14, where the page couldn't even be made.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/crash-boot`.
 3. **Check that:**
-   - the `loading` page isn't one of the **Visible pages**
+   - the address bar shows `/crash-boot`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  >/crash-boot` (`>` marks the current entry)
+   - **Error** is `crash in boot`
+   - **Errors** is empty
 
-**What happened instead:** The loading page stays up, until you go elsewhere.
-
-### A14-load: An unexpected error on a page load doesn't leave the loading page up
-
-**Known to fail.**
+### A14-load: An unexpected error on a page load shows the error page
 
 As A14, when arriving directly.
 
 1. Open a **new tab** (so that it has no history) and go to `/crash`.
 2. **Check that:**
+   - the address bar shows `/crash`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `>/crash` (`>` marks the current entry)
+   - **Error** is `crash`
+   - **Errors** is empty
+
+### A14-update: An unexpected error updating the current page shows the error page
+
+As A14, for a page which fails when its query changes. The page should be hidden, as the error page is shown in its place.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/crash-update`.
+3. In **Commands**, type `/crash-update?x=1` into the box and click **navigate(value)**.
+4. **Check that:**
+   - the address bar shows `/crash-update?x=1`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  /crash-update  >/crash-update?x=1` (`>` marks the current entry)
+   - **Error** is `crash in update`
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/crash-update`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  >/crash-update  /crash-update?x=1` (`>` marks the current entry)
+   - **Error** is `crash in update`
+   - **Errors** is empty
+
+### A14-replace: An unexpected error from replace() shows the error page
+
+As A14, for a replaced entry.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Commands**, type `/crash` into the box and click **replace(value)**.
+4. **Check that:**
+   - the address bar shows `/crash`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  >/crash` (`>` marks the current entry)
+   - **Error** is `crash`
+   - **Errors** is empty
+
+### A14-redirect: A redirect to a page which fails shows the error page
+
+The page a `PageShowError` redirects to can itself fail.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/fail-to-crash`.
+3. **Check that:**
+   - the address bar shows `/crash`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  >/crash` (`>` marks the current entry)
+   - **Error** is `crash`
+   - **Errors** is empty
+
+### A14-loop: A page which redirects to itself shows the error page
+
+Rather than going round in circles forever.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/loop`.
+3. **Check that:**
+   - the address bar shows `/loop`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  >/loop` (`>` marks the current entry)
+   - **Error** is `Failed`
+   - **Errors** is empty
+
+### E9: Reloading the error page tries again
+
+The address bar has the URL of the page which failed, so reloading tries it again, and here it fails again.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/crash`.
+3. Click **Clear log**.
+4. Press the browser's **Reload** button (F5).
+5. **Check that:**
+   - the address bar shows `/crash`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  >/crash` (`>` marks the current entry)
+   - **Error** is `crash`
+   - **Log** is `boot crash`, `show crash (load)`, `boot error`, `show error (load)`
+   - **Errors** is empty
+
+### E10: Without an error page, an unexpected error leaves nothing visible
+
+If there's no page with the name given by `errorPageName`, there's nothing to show. The loading page still mustn't be left up.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no error page**.
+3. Press the browser's **Reload** button (F5).
+4. In **Links**, click `/crash`.
+5. **Check that:**
    - the `loading` page isn't one of the **Visible pages**
 
-**What happened instead:** The loading page stays up.
+### E7: Back and forward through a page which fails
 
-### E7: Navigating works after an unexpected error
-
-**Known to fail.**
-
-One broken page shouldn't break the app. Going back here passes through the broken page again.
+One broken page shouldn't break the app. Going back passes through the broken page again, which fails again.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/crash`.
@@ -1418,19 +1508,29 @@ One broken page shouldn't break the app. Going back here passes through the brok
 4. **Check that:**
    - the address bar shows `/b`
    - **Visible pages** is only `b`, and that's the page you see
-   - the **Stack** entry marked `>` is the same as the address bar
+   - **Stack** is `/a  /crash  >/b` (`>` marks the current entry)
+   - **Errors** is empty
 5. Press the browser's **Back** button.
-6. Press the browser's **Back** button.
-7. **Check that:**
+6. **Check that:**
+   - the address bar shows `/crash`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  >/crash  /b` (`>` marks the current entry)
+   - **Error** is `crash`
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
    - the address bar shows `/a`
    - **Visible pages** is only `a`, and that's the page you see
-   - the **Stack** entry marked `>` is the same as the address bar
-
-**What happened instead:** Going back to `/crash` fails again, and forgets that entry's page. The next Back causes an uncaught error, and page a never appears.
+   - **Stack** is `>/a  /crash  /b` (`>` marks the current entry)
+   - **Errors** is empty
+9. Hold down the browser's **Forward** button and choose the entry **2 places** forward.
+10. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /crash  >/b` (`>` marks the current entry)
+   - **Errors** is empty
 
 ### E8: Navigating works after an unexpected error on a page load
-
-**Known to fail.**
 
 As E7, when arriving directly.
 
@@ -1439,9 +1539,14 @@ As E7, when arriving directly.
 3. **Check that:**
    - the address bar shows `/b`
    - **Visible pages** is only `b`, and that's the page you see
-   - the **Stack** entry marked `>` is the same as the address bar
-
-**What happened instead:** Nothing happens, as page manager has no current page to navigate from.
+   - **Stack** is `/crash  >/b` (`>` marks the current entry)
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/crash`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `>/crash  /b` (`>` marks the current entry)
+   - **Errors** is empty
 
 ## Unsaved changes
 
