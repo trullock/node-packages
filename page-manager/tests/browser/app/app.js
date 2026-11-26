@@ -24,6 +24,8 @@ if (settings.get('noCache'))
 // --- pages ---
 
 const log = [];
+// each page's instance, by its element
+const pages = new Map();
 const events = [];
 const counts = { loadMarkup: {}, loadPageClass: {}, prepareMarkup: 0, attachMarkup: 0 };
 
@@ -41,6 +43,7 @@ function add(name, routes, behaviour = {})
 	class FixturePage {
 		constructor($page) {
 			this.$page = $page;
+			pages.set($page, this);
 			$page.dataset.page = name;
 			$page.innerHTML = `<h1>${name}</h1><p class="params"></p><p class="boot"></p>`;
 			if (behaviour.html)
@@ -163,6 +166,8 @@ const matches = value => frame => frame.data.route.path.startsWith(value);
 
 const commands = {
 	navigate: value => pageManager.navigate(value),
+	navigateWithData: value => pageManager.navigate(value, { some: 'data' }),
+	navigateWithDate: value => pageManager.navigate(value, { when: new Date() }),
 	replace: value => pageManager.replace(value),
 	show: value => pageManager.show(value),
 	hash: value => { location.hash = value; },
@@ -226,6 +231,10 @@ function getState()
 		params: params ? JSON.parse(params) : null,
 		boot: $page?.querySelector('.boot').textContent ?? null,
 		error: $page?.querySelector('.error')?.textContent ?? null,
+		// data passed to navigate(), and so on, rather than from the url
+		some: $page ? pages.get($page)?.data?.some ?? null : null,
+		// what kind of thing data.when is, as passed by navigateWithDate
+		when: (when => when === undefined ? null : when instanceof Date ? 'Date' : typeof when)($page ? pages.get($page)?.data?.when : undefined),
 		dialog: $('#dialog').style.display == 'block' ? $('#dialog p').textContent : null,
 		scroll: Math.round(window.scrollY),
 		historyState: history.state,
@@ -250,6 +259,8 @@ setInterval(() => {
 		`Params:         ${JSON.stringify(s.params)}`,
 		`Booted:         ${s.boot}`,
 		`Error:          ${s.error}`,
+		`Data (some):    ${s.some}`,
+		`Data (when):    ${s.when}`,
 		`history.state:  ${JSON.stringify(s.historyState)}`,
 		`Scroll:         ${s.scroll}`,
 		`Pages in DOM:   ${JSON.stringify(s.domCounts)}`,

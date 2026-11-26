@@ -35,11 +35,12 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Reloading and page loads](#reloading-and-page-loads) (17)
 - [Pages which fail](#pages-which-fail) (23, 2 known to fail)
 - [Unsaved changes](#unsaved-changes) (23, 3 known to fail)
-- [Signing in](#signing-in) (9)
+- [Signing in](#signing-in) (12)
 - [Removing history](#removing-history) (13, 4 known to fail)
 - [Doing things in quick succession](#doing-things-in-quick-succession) (10, 8 known to fail)
 - [Caching](#caching) (7, 3 known to fail)
 - [Parameters](#parameters) (8, 2 known to fail)
+- [Data passed to pages](#data-passed-to-pages) (11, 1 known to fail)
 
 ## Basics
 
@@ -2363,6 +2364,69 @@ You might reload the sign-in page before using it. It shouldn't add another entr
    - the **Stack** entry marked `>` is the same as the address bar
    - **Errors** is empty
 
+### G9: Data passed to navigate() reaches the goal
+
+The page was asked for with data, so it should get it once you've signed in, just as it would have without being interrupted. The sign-in page doesn't get it, as it wasn't meant for it.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/secure` into the box and click **navigate(value, { some: 'data' })**.
+3. **Check that:**
+   - the address bar shows `/sign-in`
+   - **Visible pages** is only `sign-in`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `null`
+   - **Errors** is empty
+4. On the sign-in page, click **Sign in**.
+5. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `secure`, and that's the page you see
+   - **Stack** is `/a  /sign-in  >/secure` (`>` marks the current entry)
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### G10: The goal keeps its data when returned to
+
+Data is kept with the history entry, so going back and forward to the goal gives it the same data, as for any other entry.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/secure?x=1` into the box and click **navigate(value, { some: 'data' })**.
+3. On the sign-in page, click **Sign in**.
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/sign-in`
+   - **Visible pages** is only `sign-in`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+6. Press the browser's **Forward** button.
+7. **Check that:**
+   - the address bar shows `/secure?x=1`
+   - **Visible pages** is only `secure`, and that's the page you see
+   - **Stack** is `/a  /sign-in  >/secure?x=1` (`>` marks the current entry)
+   - **Params** includes `x: "1"`
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### G11: Data passed to navigate() without being interrupted
+
+For comparison with G9.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **signed in**.
+3. In **Commands**, type `/secure` into the box and click **navigate(value, { some: 'data' })**.
+4. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `secure`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `data`
+   - **Errors** is empty
+5. In **Links**, click `/b`.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `null`
+   - **Errors** is empty
+
 ## Removing history
 
 `removeHistory()` takes entries out of history, such as the steps of a wizard once it's finished. The browser can't do that directly, so page manager goes back to the first entry and adds the others again. In the test app, it removes entries whose path starts with the value.
@@ -3120,3 +3184,220 @@ As A8. The route given to the page should be the real one.
    - **Visible pages** is only `a`, and that's the page you see
    - the **Stack** entry marked `>` is the same as the address bar
    - **Errors** is empty
+
+## Data passed to pages
+
+Data passed to `navigate()`, `replace()` and so on belongs to that showing of the page, as the URL's parameters do. It's kept with the history entry, including across page loads, and a new navigation, even to the same URL, has its own. In the test app, the **navigate(value, { some: 'data' })** button passes data, and **Data (some)** shows what the page was given.
+
+### D1: Data passed to navigate() reaches the page
+
+The basic case.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, { some: 'data' })**.
+3. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### D2: Data is kept when going back and forward
+
+Returning to the entry gives the page the same data.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, { some: 'data' })**.
+3. In **Links**, click `/c`.
+4. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `null`
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `data`
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. Press the browser's **Forward** button.
+9. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### D3: Data is kept when reloading
+
+Reloading shows the same entry again, so it has the same data.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, { some: 'data' })**.
+3. Press the browser's **Reload** button (F5).
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### D4: Data is kept when returning across a page load
+
+Here the browser has to load the page afresh to return to it.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **prevent back/forward cache**.
+3. In **Commands**, type `/b` into the box and click **navigate(value, { some: 'data' })**.
+4. In the same tab, type `/c` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### D5: Data is kept when returning across a page load, after reloading elsewhere
+
+The entry's page was never made in this page load.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, { some: 'data' })**.
+3. In **Links**, click `/c`.
+4. Press the browser's **Reload** button (F5).
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### D6: A new navigation to the same URL has its own data
+
+Data belongs to a navigation, not to the URL. Going back returns to the entry which had data.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, { some: 'data' })**.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/b`.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /b  /c  >/b` (`>` marks the current entry)
+   - **Data (some)** is `null`
+   - **Errors** is empty
+6. Press the browser's **Reload** button (F5).
+7. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `null`
+   - **Errors** is empty
+8. Hold down the browser's **Back** button and choose the entry **2 places** back.
+9. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### D7: A new navigation to the same page has its own data
+
+As D6, where the page is already showing, so is updated.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, { some: 'data' })**.
+3. In **Commands**, type `/b?x=1` into the box and click **navigate(value)**.
+4. **Check that:**
+   - the address bar shows `/b?x=1`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `null`
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### D8: Data is kept by refresh()
+
+Refreshing shows the same entry again.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, { some: 'data' })**.
+3. Click **refresh()**.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### D9: Data isn't restored to a different URL
+
+Loading a page afresh with a new address is a new navigation.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, { some: 'data' })**.
+3. In the same tab, type `/b?x=1` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. **Check that:**
+   - the address bar shows `/b?x=1`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /b  >/b?x=1` (`>` marks the current entry)
+   - **Data (some)** is `null`
+   - **Errors** is empty
+
+### D10: The goal's data is kept when reloading
+
+As D3, for data which reached the goal after signing in (see G9).
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/secure` into the box and click **navigate(value, { some: 'data' })**.
+3. On the sign-in page, click **Sign in**.
+4. Press the browser's **Reload** button (F5).
+5. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `secure`, and that's the page you see
+   - **Stack** is `/a  /sign-in  >/secure` (`>` marks the current entry)
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### B12: Data which isn't JSON is kept when reloading
+
+**Known to fail.**
+
+Data can be any value, such as a date. It's kept as it is when going back and forward, so should be after a reload too.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, { when: new Date() })**.
+3. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (when)** is `Date`
+   - **Errors** is empty
+4. In **Links**, click `/c`.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (when)** is `Date`
+   - **Errors** is empty
+7. Press the browser's **Reload** button (F5).
+8. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (when)** is `Date`
+   - **Errors** is empty
+
+**What happened instead:** It comes back as a string. Across page loads, data is restored from JSON, which has no dates.

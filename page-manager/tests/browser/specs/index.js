@@ -11,5 +11,6 @@ import './rewriting.js';
 import './overlapping.js';
 import './caching.js';
 import './parameters.js';
+import './data.js';
 
 export { areas } from '../scenario.js';

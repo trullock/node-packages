@@ -111,3 +111,42 @@ scenario({
 		s.expect({ url: '/secure', page: 'secure' })
 	]
 });
+
+scenario({
+	id: 'G9', title: 'Data passed to navigate() reaches the goal',
+	why: 'The page was asked for with data, so it should get it once you\'ve signed in, just as it would have without being interrupted. The sign-in page doesn\'t get it, as it wasn\'t meant for it.',
+	steps: [
+		s.open('/a'),
+		s.navigateWithData('/secure'),
+		s.expect({ url: '/sign-in', page: 'sign-in', some: null }),
+		s.signIn(),
+		s.expect({ url: '/secure', page: 'secure', some: 'data', stack: ['/a', '/sign-in', '>/secure'] })
+	]
+});
+
+scenario({
+	id: 'G10', title: 'The goal keeps its data when returned to',
+	why: 'Data is kept with the history entry, so going back and forward to the goal gives it the same data, as for any other entry.',
+	steps: [
+		s.open('/a'),
+		s.navigateWithData('/secure?x=1'),
+		s.signIn(),
+		s.back(),
+		s.expect({ url: '/sign-in', page: 'sign-in' }),
+		s.forward(),
+		s.expect({ url: '/secure?x=1', page: 'secure', some: 'data', params: { x: '1' }, stack: ['/a', '/sign-in', '>/secure?x=1'] })
+	]
+});
+
+scenario({
+	id: 'G11', title: 'Data passed to navigate() without being interrupted',
+	why: 'For comparison with G9.',
+	steps: [
+		s.open('/a'),
+		s.setting('signedIn', true),
+		s.navigateWithData('/secure'),
+		s.expect({ url: '/secure', page: 'secure', some: 'data' }),
+		s.link('/b'),
+		s.expect({ url: '/b', page: 'b', some: null })
+	]
+});

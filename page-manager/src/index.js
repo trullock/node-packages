@@ -521,6 +521,20 @@ window.addEventListener('pageshow', function(event) {
 });
 
 
+// Data passed with a navigation belongs to that showing of the page, as the url does, so it's restored when the same entry is
+// loaded again: by reloading, or returning to it across a page load. Only what survived being stored as JSON comes back
+function restoreData(url)
+{
+	let frame = window.history.state && stack.find(f => f.uid === window.history.state.uid);
+	if (!frame || frame.data.route?.url != url)
+		return null;
+
+	let data = { ...frame.data };
+	// where it was scrolled to when last left, which is out of date
+	delete data.scrollY;
+	return data;
+}
+
 export async function ready()
 {
 	// Leaving the app (closing the tab, reloading, going to another site) can only be interrupted by the browser's own
@@ -537,7 +551,8 @@ export async function ready()
 	});
 
 	// TODO: why isnt this awaited?
-	showPage(window.location.pathname + window.location.search + window.location.hash, null, { action: 'load', distance: 0 }).catch(e => console.error(e));
+	let url = window.location.pathname + window.location.search + window.location.hash;
+	showPage(url, restoreData(url), { action: 'load', distance: 0 }).catch(e => console.error(e));
 
 	async function handlePopstate(context, direction, distance) {
 

@@ -44,6 +44,9 @@ hash, and entries from before an upgrade to this version.
 
 They are separate so that an app can show the loader while, for example, auth initialises.
 
+For the load, `restoreData` gives `showPage` the stored data of the frame whose uid is in `history.state`, if its url is the
+current one, without its stale `scrollY`. So data passed with a navigation survives reloads and returning across page loads.
+
 `showPage` handles `load` separately and reconciles the restored stack:
 
 | Condition | Result |
@@ -207,6 +210,12 @@ a failed page load there was no current frame, so `navigate` threw. Now the erro
 | B9 | A uid missing from the stack leaves pointer/context as `-1`/`null` | Throws, as in A13 | Yes |
 | B10 | ~~No `PageShowError` recovery for `replace`, `refresh`, `show`, or a `navigate` continued after `beforeHide`~~ **Fixed**: recovery is in `showPage`, so applies to all | Unhandled rejection | Yes |
 | B11 | `replace` and `refresh` ignore `beforeHide` | Documented limitation for `replace` | Yes |
+| B12 | Data passed with a navigation is restored across page loads from JSON in `sessionStorage`, so only JSON-safe values survive | `navigate(url, { when: new Date() })`, reload: `when` is a string. Functions and class instances are lost | Yes |
+
+B12 could be fixed by keeping each entry's data in its own `history.state`, rather than in the stack stored in
+`sessionStorage`. History state is stored by structured clone, which keeps `Date`, `Map`, `Set`, typed arrays and so on. Class
+instances would still lose their class, and functions can't be stored at all: `replaceState` throws for them, so those would
+need leaving out. History state also has a size limit, in Firefox for example, so large data might not fit.
 
 ### Checked and found to work
 

@@ -48,6 +48,8 @@ export const scrollTo = y => step(
 
 export const link = url => step(`In **Links**, click \`${url}\`.`, t => t.page.click(`#links a[href="${url}"]`));
 export const navigate = withValue('navigate', 'navigate(value)');
+export const navigateWithData = withValue('navigateWithData', 'navigate(value, { some: \'data\' })');
+export const navigateWithDate = withValue('navigateWithDate', 'navigate(value, { when: new Date() })');
 export const replace = withValue('replace', 'replace(value)');
 export const show = withValue('show', 'show(value)');
 export const setHash = withValue('hash', 'location.hash = value');
@@ -91,6 +93,8 @@ export const pause = ms => step(`Wait about ${ms / 1000} seconds.`, t => t.page.
 // stack: array of urls, with the current one starting with ">"
 // params: some of the visible page's params
 // error: the error message shown by the error page
+// some: the page's data.some, as passed by navigateWithData
+// when: the kind of thing the page's data.when is, as passed by navigateWithDate
 // calls: page methods called since the log was last cleared
 // events: urls of url-changed events since the log was last cleared
 // dom: number of copies of a page in the DOM, by name
@@ -111,6 +115,8 @@ export function expect(expected)
 	else if (expected.frameUrl) say(`the **Stack** entry marked \`>\` is \`${expected.frameUrl}\``);
 	else if (expected.frameUrl !== null) say('the **Stack** entry marked `>` is the same as the address bar');
 	if ('params' in expected) say(`**Params** includes ${Object.entries(expected.params).map(([k, v]) => `\`${k}: ${JSON.stringify(v)}\``).join(', ')}`);
+	if ('some' in expected) say(expected.some === null ? '**Data (some)** is `null`' : `**Data (some)** is \`${expected.some}\``);
+	if ('when' in expected) say(`**Data (when)** is \`${expected.when}\``);
 	if ('error' in expected) say(`**Error** is \`${expected.error}\``);
 	if ('boot' in expected) say(`**Booted** says \`booted for ${expected.boot}\``);
 	if ('calls' in expected) say(`**Log** is ${expected.calls.length ? expected.calls.map(c => `\`${c}\``).join(', ') : 'empty'}`);
@@ -152,6 +158,8 @@ export function expect(expected)
 				else if (expected.frameUrl !== null)
 					check('Current stack entry', s.stack.find(f => f.startsWith('>'))?.slice(1), expected.frameUrl ?? s.url);
 				for (let [key, value] of Object.entries(expected.params || {})) check(`Param ${key}`, s.params?.[key], value);
+				if ('some' in expected) check('Data (some)', s.some, expected.some);
+				if ('when' in expected) check('Data (when)', s.when, expected.when);
 				if ('error' in expected) check('Error', s.error, expected.error);
 				if ('boot' in expected) check('Booted', s.boot, 'booted for ' + expected.boot);
 				if ('calls' in expected) check('Log', s.log, expected.calls);

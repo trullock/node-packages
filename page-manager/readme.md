@@ -285,7 +285,20 @@ there.
 | `error` | For the error page only, what went wrong. See [Errors](#errors) |
 | Anything else | Data passed to `navigate()`, `replace()`, `show()` or `back()` |
 
-The data is kept with the history entry, so returning to the entry later gives the page the same data, with the event updated.
+### Data belongs to a navigation
+
+Data passed to `navigate()`, `replace()`, `show()` or `back()` belongs to that showing of the page, just as the URL's
+parameters do. So:
+
+- **Returning to the history entry** gives the page the same data again, with the event updated. That includes going back
+  and forward, `refresh()`, reloading the page, and returning to the entry across a page load.
+- **A new navigation has its own data**, even to the same URL. `navigate('/things/1')` gives the page no data, even if the
+  last visit to `/things/1` had some.
+- **Loading a URL afresh**, such as by typing it, is a new navigation, so has no data.
+
+Across page loads, the data comes from session storage, so only what survives conversion to JSON is restored. Strings,
+numbers, booleans, and arrays and plain objects of them are fine. Dates come back as strings, and functions and class
+instances aren't restored. Pass ids rather than objects where that matters. This is a known limitation, to be improved (B12).
 
 Query parameters which appear more than once are arrays (`?tag=a&tag=b` gives `tag: ['a', 'b']`), and ones with no value are
 `null` (`?flag` gives `flag: null`).
@@ -714,6 +727,10 @@ This includes breaking changes, so is intended to be released as 2.0.0.
 - **Leaving the app asks.** The browser now prompts before leaving the app with unsaved changes. This depends only on the page's
   `beforeHide()`: apps which don't set the `beforeHide` option, but have pages with `beforeHide()`, will now get the prompt
   too. The app's own dialog is no longer opened as the page unloads.
+- **Data is restored on page loads.** Data passed to `navigate()` and so on is now restored when its history entry is loaded
+  again: by reloading, or returning to it across a page load. Previously the page got none. Only data which survives
+  conversion to JSON is restored, so pages given dates, functions or class instances should expect them to be missing or
+  changed after a reload.
 - **Redirect loops.** A page which keeps redirecting now shows the error page after 10 redirects, rather than looping forever.
 
 **Fixed**
