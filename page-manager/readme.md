@@ -344,3 +344,68 @@ When the URL has changed (including the first-load of the page), a custom DOM ev
 ```
 
 This can be useful for update the active link in navigations, for example.
+
+## Testing
+
+Page Manager's behaviour depends on real browser history, page loads and the back/forward cache, so it's tested in a real
+browser rather than a simulated one. The tests are in [tests/browser](tests/browser/README.md), and use
+[Playwright](https://playwright.dev) to drive the browser.
+
+### Running the tests
+
+```
+npm install
+npx playwright install chromium
+npm run test:browser
+```
+
+The second command downloads the browser, and is only needed once.
+
+Tests for known defects fail until they're fixed. Each test's name starts with its id, such as `[A2]`, which matches its
+instructions in [MANUAL.md](tests/browser/MANUAL.md) and, for defects, [ARCHITECTURE.md](ARCHITECTURE.md). A failing test
+says which step failed, and what the app's state was at the time.
+
+These options can be set as environment variables:
+
+| Variable | Effect |
+|---|---|
+| `BROWSER` | `chromium` (the default), `chrome` or `msedge` as installed on the computer, or `firefox` or `webkit` after `npx playwright install firefox webkit` |
+| `HEADED=1` | Shows the browser, running one test at a time |
+| `SLOWMO=500` | Waits this many milliseconds before each action, running one test at a time |
+| `ONLY=A2,A3` | Runs only the tests with these ids |
+| `BFCACHE=0` | Turns off the back/forward cache, in Chromium-based browsers. It's on by default, as in real browsers |
+| `CONCURRENCY=4` | Sets how many tests run at once |
+| `SRC=path` | Tests another copy of the `src` folder |
+| `EXECUTABLE=path` | Uses a particular browser executable |
+
+For example, to watch a single test in slow motion:
+
+```
+HEADED=1 SLOWMO=700 ONLY=A2 npm run test:browser
+```
+
+The browser tests aren't `npm test`, which is run when the package is published, where there's no browser.
+
+### Testing by hand
+
+Every test can also be followed by hand, to check what the automated version does:
+
+1. Run `npm run test:app`, which serves the test app at <http://localhost:4571>. Set `PORT` to use another port.
+2. Follow the instructions for a test in [MANUAL.md](tests/browser/MANUAL.md).
+
+The app shows its pages on the left, and a panel on the right with links, buttons which call Page Manager, settings, and its
+live state: the URL, which pages are visible, Page Manager's stack, the page methods called, and any errors.
+
+Start each test in a new tab, and let each step finish before starting the next, unless a step says to act quickly. MANUAL.md
+explains the rest.
+
+### Changing the tests
+
+Tests are in `tests/browser/specs`, one file per area. Each is a list of steps, and each step knows both how to do itself in
+the browser and how to describe itself to a person. MANUAL.md is generated from them, so after changing a test, run:
+
+```
+npm run test:manual
+```
+
+[tests/browser/README.md](tests/browser/README.md) has more detail.

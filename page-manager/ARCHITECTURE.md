@@ -3,8 +3,8 @@
 How `src/index.js` works, what it must keep true, how it is used in practice, and the defects
 suspected so far. For the public API see [readme.md](readme.md).
 
-Written from reading the code and two real consuming apps. **Nothing here has been confirmed by running
-it**; the defects in particular are hypotheses until reproduced. Functions are named rather than
+Written from reading the code and two real consuming apps, then driving it in headless Chromium with
+`@trullock/router` 2.0.0. Each defect below says whether it was reproduced. Functions are named rather than
 line-numbered so that references survive edits.
 
 ## Core model
@@ -60,7 +60,8 @@ They are separate so that an app can show the loader while, for example, auth in
 4. Find the cached page, or start `loadPage` (template, clone, attach, construct, `boot`).
 5. `load` event: show, reconcile, done (above).
 6. Same path as the current frame: `handleHistoryAction`, then `page.update(data)`. No show/hide or loader.
-   This covers refresh, hash changes and query changes.
+   This covers refresh, hash changes and query changes. The path must be identical, including its case and any
+   trailing slash.
 7. Otherwise: save `scrollY` on the old frame, show loader, hide the old page while awaiting the new one,
    `handleHistoryAction`, scroll to top, `page.show(data)`, set title, hide loader.
 
@@ -70,9 +71,10 @@ They are separate so that an app can show the loader while, for example, auth in
 |---|---|---|
 | `load` | `ready()` | None; handled in `showPage` |
 | `push` | `navigate()` | `pushState`, truncate future, append frame |
-| `replace` | `replace()`, `refresh()` | `replaceState` and new frame; or collapse, below |
+| `replace` | `replace()` | `replaceState` and new frame; or collapse, below |
 | `back` / `fwd` | `popstate` | Move pointer by `event.distance` |
 | `show` | `show()`, `PageShowError` without an action | None |
+| (missing) | `refresh()`, which passes a string instead of an event object | None; see defects |
 
 **Collapse:** replacing with the *previous* frame's URL would leave duplicate neighbours, so it instead
 rewrites history without the current frame.
@@ -136,36 +138,66 @@ Both use the base page to restore `opts.scrollY` or scroll to `opts.route.params
 `PageShowError` recovery exists for `navigate`, `popstate` and `ready`, but not `replace`, `refresh`,
 `show`, or a `navigate` continued after a `beforeHide` prompt.
 
-## Suspected defects
+## Router 2 and its effects
 
-### Likely to affect current usage
+- Unknown URLs are commoner, as `/a/` no longer matches `/a`. Fix defect A1 before releasing.
+- Path params arrive decoded, so apps must not decode them again.
+- `path` keeps its case, so ids differing only by case have their own cached pages.
+- `getPath` takes query values as `{ query: { ... } }`, and throws for values it can't represent. It appends
+  `values.hash` unencoded.
+- `hash`, `query` and `__proto__` can't be route params. Page Manager's own names aren't protected (A8).
+- Routes are matched first-registered-first among equal priorities, and duplicate names throw.
 
-| # | Defect | Trigger |
-|---|---|---|
-| 1 | `popstate` infers direction from uids, violating invariant 3 | Back to a list, change filter (`replace`), Forward: treated as back |
-| 2 | Null-state lookup can match the current, refreshed frame | Load `/a`, go to `/b`, refresh, Back: stays on `/b` |
-| 3 | Pointer moves after async work; transitions overlap | Two quick Backs subtract 1 then 2 |
-| 4 | `handleHistoryAction` is not awaited by `showPage` | `PageShowError('/', …, 'replace')` when `/` is the previous frame: show races the rewind |
-| 5 | Rewrite reads `page.title` from frames with no page; throws, and popstate handling stays captured | Refresh mid-stack, then collapse or `removeHistory` keeping older frames |
-| 6 | Entry-1 workaround always calls `loadPage`, duplicating a cached default page; its frame has no `event` | Case 4 with two frames |
-| 7 | A `push` recovery leaves the failing entry behind | Page fails, error page is pushed, Back fails and pushes again |
-| 8 | `show` action does not update the frame's page (invariant 2) | `PageShowError` without an action: next navigation hides the wrong page |
-| 9 | Recovery in `ready()` can add a frame with no browser entry | Failing page hard-loaded with a restored stack |
-| 10 | `expandOnlyHash` drops the new hash | `navigate('#b')` on `/x#a` (the link handlers pass full paths, so avoid this) |
-| 11 | Unload prompt calls `preventDefault` after `await`, too late | Closing a tab with unsaved changes |
-| 12 | `beforeHide` undo moves one entry only | Jumping several entries with the history menu |
-| 13 | Failed `show` skips `hideLoading` | Any throw which recovery does not cover |
+## Defects
 
-### Other
+**Yes** means reproduced in Chromium. **Read** means found by reading only. Each has tests with ids starting with its own in
+[tests/browser](tests/browser/README.md), except B6, B9 (see A13) and B11 (see U13, a documented limitation).
 
-| # | Defect |
-|---|---|
-| 14 | `removeHistory` on a page with `beforeHide`: part 1 ignores `manuallyAdjustingHistory` and undoes the rewind |
-| 15 | `modifyHistory` at pointer 0 still calls `history.back()`, possibly leaving the app |
-| 16 | `modifyHistory` assumes the pointer is at the tail (existing TODO) |
-| 17 | Two unknown URLs in a row share the 404 path, so the second gets `update` |
-| 18 | A uid missing from the stack leaves pointer/context as `-1`/`null` and throws |
-| 19 | Router: undefined `isArray` throws on a repeated query key (`?a=1&a=2`) |
+### A: likely in normal use
+
+| # | Defect | Trigger and result | Reproduced |
+|---|---|---|---|
+| A1 | The 404 branch in `showPage` throws: an inner `let url` shadows the parameter, so logging it is a `ReferenceError` | Any unknown URL: navigating does nothing, a hard load stays on the loading page | Yes |
+| A2 | Null-state lookup matches the current frame once it has been refreshed | `/a`, `/b`, refresh, Back: URL `/a`, page `/b` | Yes |
+| A3 | `popstate` infers direction from uids | `/a`, `/b`, `/c`, Back, `replace('/b?f=1')`, Forward: shows `/c`, pointer at `/a`. With `beforeHide`, the page doesn't follow the URL and isn't asked | Yes |
+| A4 | Transitions overlap, and the pointer moves after async work | Two quick Backs: pointer -1, two pages visible. Two quick navigates: two pages visible. The same new link twice: two frames and two instances | Yes |
+| A5 | ~~History rewrite reads `page.title` from frames with no page~~ **Fixed** | `/a` to `/d`, refresh, `replace('/c')`: was an uncaught error, URL `/a`, page `/c`, history unusable | Yes |
+| A6 | A failed `show` with a `push` recovery leaves the failing entry | Back retries it and pushes the error page again, forever | Yes |
+| A7 | The `show` action doesn't update the frame's page | `PageShowError` without an action, or `show()`, then `navigate`: two pages visible | Yes |
+| A8 | Params are copied over internal data | `?event=x`: `originalEvent` is never set, and a later Back throws. `?originalEvent=x` replaces it | Yes |
+| A9 | `refresh()` passes `'replace'` rather than an event | `data.event` becomes a string, so `event.action` is undefined in the page's `update` | Yes |
+| A10 | `expandOnlyHash` drops the new hash | `navigate('#y')` on `/a#x` goes to `/a` | Yes |
+| A11 | Hash changes by the browser (`location.hash`, or an unhandled link) create an entry with null state, taken for a load | From `/b`: URL `/b#q`, page `/a` | Yes |
+| A12 | Goal data carries its old event, so its frame looks like a load | Interrupted hard load, sign in, `goal`, Back: pointer and page stay on the secure page | Yes |
+| A13 | An address bar load is assumed to truncate the future, though it may be a Back/Forward across documents | Without the back/forward cache: `/a`, `/b`, hard load `/c`, `/d`, then Back and Forward through all: frame `/d` is lost, and reaching it throws (compounded by A2). Works when pages are restored from the cache | Yes |
+| A13-typed | With null state, a page restored by the back/forward cache is assumed to be at pointer + 1, and one loaded afresh to be new | Typed `/a`, `/b`, `/c`, then Back: pointer beyond the end, or an entry added | Yes |
+| A14 | Failed `show` skips `hideLoading` | Any error other than a handled `PageShowError`: loading page stays up | Yes |
+| A15 | Unload prompt calls `preventDefault` after `await` | Leaving the site with unsaved changes: no prompt | Yes |
+
+E7 and E8 are related to A14. After a failed back, the frame's page is forgotten, and the next popstate throws. After a failed
+page load there is no current frame, so `navigate` throws.
+
+### B: less likely
+
+| # | Defect | Trigger and result | Reproduced |
+|---|---|---|---|
+| B1 | `beforeHide` undo moves one entry only | Jump two entries: URL one entry out while asking, and after cancelling. Confirming then goes to the right entry | Yes |
+| B2 | `removeHistory` on a page with `beforeHide` leaves `handlingBeforeHide` set | The removal works, but the next Back goes two entries | Yes |
+| B3 | `modifyHistory` at pointer 0 calls `history.back()` | Leaves the app | Yes |
+| B4 | `modifyHistory` assumes the pointer is at the tail | URL `/d`, page `/c` | Yes |
+| B5 | Entry-1 workaround loads a second default page and leaves a frame with no `event` | `/`, then a page redirecting to `/` by `replace`: two root pages in the DOM, `printStack` throws | Yes |
+| B6 | `handleHistoryAction` isn't awaited by `showPage` | A collapse races `show`. No visible harm in these tests beyond A5 and B5 | Read |
+| B7 | `purgeCache` removes the loading page and pages still in use | The next `navigate` throws, with nothing visible | Yes |
+| B8 | Two unknown URLs in a row share the 404 path, so the second gets `update` | Hidden by A1. Confirmed with A1 fixed in a copy | Yes |
+| B9 | A uid missing from the stack leaves pointer/context as `-1`/`null` | Throws, as in A13 | Yes |
+| B10 | No `PageShowError` recovery for `replace`, `refresh`, `show`, or a `navigate` continued after `beforeHide` | Unhandled rejection, and the loading page stays up | Yes |
+| B11 | `replace` and `refresh` ignore `beforeHide` | Documented limitation for `replace` | Yes |
+
+### Checked and found to work
+
+Push, back and forward; `beforeHide` confirmed or cancelled over one entry; `back(data, false)`;
+`removeHistory` from the tail; path and route caching; hash navigation by `navigate`; interrupt then `goal` from a `push`;
+and a hard load of a page which redirects by `replace`, previously suspected of adding a frame with no browser entry.
 
 ## Readme discrepancies
 
@@ -179,6 +211,5 @@ Both use the base page to restore `opts.scrollY` or scroll to `opts.route.params
 
 ## Testing
 
-No automated tests. `npm run build` (webpack, watching) plus `npm run tests` serves a manual app on
-port 3000, with `printStack()` on every URL change. Defects 1-5 are good first candidates for real-browser
-tests, since they depend on genuine history behaviour.
+[tests/browser](tests/browser/README.md) has tests which run in a real browser, with instructions for doing each by hand.
+`npm run build` and `npm run tests` serve an older manual app.

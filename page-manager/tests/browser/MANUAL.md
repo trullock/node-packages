@@ -1,0 +1,2774 @@
+# Manual test instructions
+
+Generated from the tests by `npm run test:manual`, so don't edit it. Each test can be followed by hand to verify what the automated version does.
+
+## Before you start
+
+1. In `page-manager`, run `npm install`, then `npm run test:app`. It serves the test app at <http://localhost:4571>.
+2. Use an ordinary browser window, with developer tools closed, or at least with "Disable cache" off.
+3. Where a test says to go to a path such as `/a`, it means `http://localhost:4571/a`.
+
+The left of the app is the pages themselves. The panel on the right has:
+
+- **Links**, which call `navigate()`, as a real app's links would
+- **Commands**, which call page manager directly. Some use the value in the box
+- **Settings**, which last until the tab is closed
+- **State**, which updates continuously. In **Stack**, `>` marks the entry page manager thinks it's on
+- **Log**, of the page methods called (`boot`, `show`, `update`, `hide`, `destroy`), with the action in brackets. The loading page isn't included
+- **url-changed events** and **Errors**
+
+Rules which apply throughout:
+
+- **Start each test in a new tab**, and don't duplicate an existing one, which would copy its history and settings.
+- **Let each step finish** before the next, unless it says *quickly*: wait for the loading spinner page to go and the State panel to stop changing. The `slow` pages take 0.8 seconds to hide, to make this easier.
+- **Every check counts.** A test fails if any of them isn't so.
+- **Click links rather than typing addresses**, unless told to. Browsers may skip entries made without a click when you press Back.
+
+Tests marked **known to fail** are for defects which existed when they were written. They describe what *should* happen, and then what happened instead.
+
+## Contents
+
+- [Basics](#basics) (13, 4 known to fail)
+- [Back and forward](#back-and-forward) (4)
+- [Replacing](#replacing) (7, 2 known to fail)
+- [Staying on the same page](#staying-on-the-same-page) (10, 5 known to fail)
+- [Reloading and page loads](#reloading-and-page-loads) (17, 5 known to fail)
+- [Pages which fail](#pages-which-fail) (16, 10 known to fail)
+- [Unsaved changes](#unsaved-changes) (19, 4 known to fail)
+- [Signing in](#signing-in) (9, 1 known to fail)
+- [Removing history](#removing-history) (13, 4 known to fail)
+- [Doing things in quick succession](#doing-things-in-quick-succession) (10, 8 known to fail)
+- [Caching](#caching) (7, 3 known to fail)
+- [Parameters](#parameters) (8, 3 known to fail)
+
+## Basics
+
+Loading the app, and navigating with links.
+
+### N1: The first page is shown
+
+A fresh load boots then shows the page for the URL, hides the loading page, and starts a stack of one entry.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the tab's title is "Page a"
+   - **Stack** is `>/a` (`>` marks the current entry)
+   - **Log** is `boot a`, `show a (load)`
+   - **url-changed events** are `/a`
+   - **Errors** is empty
+
+### N2: The root page can be the first page
+
+The root URL is an ordinary route, but has no segments, which makes it a useful edge case.
+
+1. Open a **new tab** (so that it has no history) and go to `/`.
+2. **Check that:**
+   - the address bar shows `/`
+   - **Visible pages** is only `root`, and that's the page you see
+   - **Stack** is `>/` (`>` marks the current entry)
+   - **url-changed events** are `/`
+   - **Errors** is empty
+
+### N3: A link pushes a new page
+
+The most basic navigation. The old page is hidden, the new one booted and shown, an entry is added to history, and the app is told that the URL changed.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Click **Clear log**.
+3. In **Links**, click `/b`.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the tab's title is "Page b"
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **Log** is, in any order, `hide a`, `boot b`, `show b (push)`
+   - **url-changed events** are `/b`
+   - **Errors** is empty
+
+### N4: A page is only booted once
+
+Pages are cached, so going to one again shows the existing page rather than making another.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **Clear log**.
+4. In **Links**, click `/a`.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a  /b  >/a` (`>` marks the current entry)
+   - **Log** is `hide b`, `show a (push)`
+   - **Pages in DOM** has `"a": 1`
+   - **Pages in DOM** has `"b": 1`
+   - **Errors** is empty
+
+### N5: Navigating after going back discards the future
+
+As in any browser, going back and then following a link discards the entries which were ahead.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Press the browser's **Back** button.
+5. In **Links**, click `/d`.
+6. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Forward** button.
+8. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### N6: One page can have several routes
+
+`namedRoutes` registers one page under several names and URLs.
+
+1. Open a **new tab** (so that it has no history) and go to `/multi/one`.
+2. **Check that:**
+   - the address bar shows `/multi/one`
+   - **Visible pages** is only `multi`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+3. In **Links**, click `/multi/two/2`.
+4. **Check that:**
+   - the address bar shows `/multi/two/2`
+   - **Visible pages** is only `multi`, and that's the page you see
+   - **Stack** is `/multi/one  >/multi/two/2` (`>` marks the current entry)
+   - **Params** includes `id: "2"`
+   - **Errors** is empty
+
+### N7: Page classes can be loaded lazily
+
+`loadPageClass` lets a page's code be fetched when it's first needed. It shouldn't be fetched before that.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. **Check that:**
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Class loads** has `"lazy": 0` (or doesn't mention it)
+   - **Errors** is empty
+3. In **Links**, click `/lazy`.
+4. **Check that:**
+   - the address bar shows `/lazy`
+   - **Visible pages** is only `lazy`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Class loads** has `"lazy": 1`
+   - **Errors** is empty
+5. In **Links**, click `/a`.
+6. In **Links**, click `/lazy`.
+7. **Check that:**
+   - the address bar shows `/lazy`
+   - **Visible pages** is only `lazy`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Class loads** has `"lazy": 1`
+   - **Errors** is empty
+
+### N8: Scroll position starts at the top, and is restored by going back
+
+Page manager scrolls to the top for a new page, and gives a page the `scrollY` it was left at when it's returned to. The page itself does the scrolling, as the real apps' pages do.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Scroll down the page until **Scroll** in the State panel is about 500.
+3. In **Links**, click `/b`.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Scroll** is about 0
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Scroll** is about 500
+   - **Errors** is empty
+
+### N9: navigate() works as a link does
+
+Links call `navigate()`, but apps also call it directly, e.g. after saving a form.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b?x=1` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/b?x=1`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b?x=1` (`>` marks the current entry)
+   - **Params** includes `x: "1"`
+   - **url-changed events** are `/a`, `/b?x=1`
+   - **Errors** is empty
+
+### A1: An unknown URL shows the 404 page
+
+**Known to fail.**
+
+Following a link to a URL with no route should show the page named by `error404PageName`, leaving the requested URL in the address bar.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/nowhere`.
+3. **Check that:**
+   - the address bar shows `/nowhere`
+   - **Visible pages** is only `error-404`, and that's the page you see
+   - **Stack** is `/a  >/nowhere` (`>` marks the current entry)
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /nowhere` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Nothing. The page and address bar stay at `/a`, and the console shows "Cannot access 'url' before initialization". The code which handles unknown URLs declares a variable called `url`, hiding the one it goes on to log.
+
+### A1-load: Loading an unknown URL shows the 404 page
+
+**Known to fail.**
+
+The same as A1, for someone arriving by a bad link from elsewhere.
+
+1. Open a **new tab** (so that it has no history) and go to `/nowhere`.
+2. **Check that:**
+   - the address bar shows `/nowhere`
+   - **Visible pages** is only `error-404`, and that's the page you see
+   - **Stack** is `>/nowhere` (`>` marks the current entry)
+   - **Errors** is empty
+3. In **Links**, click `/a`.
+4. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/nowhere  >/a` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** The loading page stays up forever, for the same reason as A1.
+
+### A1-slash: A trailing slash is a different, unknown, URL
+
+**Known to fail.**
+
+Since router 2, `/a/` isn't `/a`. With no route of its own it should show the 404 page.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Links**, click `/a/`.
+3. **Check that:**
+   - the address bar shows `/a/`
+   - **Visible pages** is only `error-404`, and that's the page you see
+   - **Stack** is `/b  >/a/` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Nothing happens, as in A1.
+
+### B8: Two unknown URLs in a row both show the 404 page
+
+**Known to fail.**
+
+Both use the same page, but they're different URLs, so the 404 page should be hidden and shown again, as it would be for any other pair of URLs.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Links**, click `/nowhere`.
+3. Click **Clear log**.
+4. In **Links**, click `/a/`.
+5. **Check that:**
+   - the address bar shows `/a/`
+   - **Visible pages** is only `error-404`, and that's the page you see
+   - **Stack** is `/b  /nowhere  >/a/` (`>` marks the current entry)
+   - **Log** is `hide error-404`, `show error-404 (push)`
+   - **Errors** is empty
+
+**What happened instead:** Nothing happens, as in A1. Once that's fixed, the second is expected to be treated as the same page, and get `update` instead.
+
+## Back and forward
+
+Moving through history with the browser's buttons, and with `back()`, without any page loads.
+
+### H1: Back and forward through several pages
+
+The stack pointer should follow the browser in both directions, and pages be shown with the right action.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+8. Click **Clear log**.
+9. Press the browser's **Forward** button.
+10. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Log** is `hide a`, `show b (fwd)`
+   - **url-changed events** are `/b`
+   - **Errors** is empty
+11. Click **Clear log**.
+12. Press the browser's **Back** button.
+13. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
+   - **Log** is `hide b`, `show a (back)`
+   - **url-changed events** are `/a`
+   - **Errors** is empty
+
+### H2: Jumping several entries at once
+
+Choosing from the Back button's menu moves several entries in one go, so the pointer has to move by the same amount.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. Hold down the browser's **Back** button and choose the entry **3 places** back.
+6. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+7. Hold down the browser's **Forward** button and choose the entry **2 places** forward.
+8. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### H3: The same URL twice in history
+
+Entries must be told apart by more than their URL.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/a`.
+4. In **Links**, click `/c`.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a  /b  >/a  /c` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /a  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### H4: back() goes back
+
+`back()` is for apps to go back from code, such as a Cancel button.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **Clear log**.
+4. Click **back()**.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b` (`>` marks the current entry)
+   - **Log** is `hide b`, `show a (back)`
+   - **Errors** is empty
+
+## Replacing
+
+`replace()` changes the current entry, rather than adding one.
+
+### R1: replace() changes the current entry
+
+The replaced page shouldn't be reachable by going back.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **Clear log**.
+4. In **Commands**, type `/c` into the box and click **replace(value)**.
+5. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  >/c` (`>` marks the current entry)
+   - **Log** is, in any order, `hide b`, `boot c`, `show c (replace)`
+   - **url-changed events** are `/c`
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /c` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Forward** button.
+9. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### R2: replace() on the first entry
+
+The first entry was made by the browser rather than by page manager, so is a special case.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **replace(value)**.
+3. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b` (`>` marks the current entry)
+   - **Errors** is empty
+4. In **Links**, click `/c`.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### R3: Replacing just the query updates the page
+
+Filtered lists keep their filters in the URL this way. It's the same page, so it should be updated, rather than hidden and shown.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/filters`.
+3. Click **Clear log**.
+4. In **Commands**, type `/filters?show=all` into the box and click **replace(value)**.
+5. **Check that:**
+   - the address bar shows `/filters?show=all`
+   - **Visible pages** is only `filters`, and that's the page you see
+   - **Stack** is `/a  >/filters?show=all` (`>` marks the current entry)
+   - **Params** includes `show: "all"`
+   - **Log** is `update filters (replace)`
+   - **url-changed events** are `/filters?show=all`
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /filters?show=all` (`>` marks the current entry)
+   - **Errors** is empty
+
+### A3: Forward after replacing an entry in the middle
+
+**Known to fail.**
+
+This is what happens when you go back to a filtered list, change its filter, then go forward again. Replacing mustn't affect the order of entries.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/filters`.
+3. In **Links**, click `/c`.
+4. Press the browser's **Back** button.
+5. In **Commands**, type `/filters?show=all` into the box and click **replace(value)**.
+6. **Check that:**
+   - the address bar shows `/filters?show=all`
+   - **Visible pages** is only `filters`, and that's the page you see
+   - **Stack** is `/a  >/filters?show=all  /c` (`>` marks the current entry)
+   - **Errors** is empty
+7. Click **Clear log**.
+8. Press the browser's **Forward** button.
+9. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /filters?show=all  >/c` (`>` marks the current entry)
+   - **Log** is `hide filters`, `show c (fwd)`
+   - **Errors** is empty
+10. Press the browser's **Back** button.
+11. **Check that:**
+   - the address bar shows `/filters?show=all`
+   - **Visible pages** is only `filters`, and that's the page you see
+   - **Stack** is `/a  >/filters?show=all  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Page c is shown, but the stack pointer moves to `/a`. Direction is worked out by comparing ids, and a replaced entry gets the highest id wherever it is, so Forward looks like Back.
+
+### A3-first: Forward after replacing the first entry
+
+**Known to fail.**
+
+As A3, where there's nowhere further back for the pointer to go.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Press the browser's **Back** button.
+4. In **Commands**, type `/c` into the box and click **replace(value)**.
+5. Press the browser's **Forward** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/c  >/b` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** The pointer becomes -1, as there's nothing before the first entry.
+
+### R4: Replacing with the previous URL collapses the two entries
+
+Otherwise there would be two neighbouring entries for the same page, and pressing Back would appear to do nothing.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Commands**, type `/b` into the box and click **replace(value)**.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b` (`>` marks the current entry)
+   - **Errors** is empty
+
+### A5: Collapsing entries after a reload
+
+After a reload the stack is restored, but the pages of earlier entries haven't been made yet. Collapsing has to cope with that.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. Press the browser's **Reload** button (F5).
+6. In **Commands**, type `/c` into the box and click **replace(value)**.
+7. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - the tab's title is "Page c"
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the tab's title is "Page b"
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+10. Press the browser's **Back** button.
+11. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+12. Hold down the browser's **Forward** button and choose the entry **2 places** forward.
+13. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+## Staying on the same page
+
+Hash changes, query changes, refreshing, and showing without navigating.
+
+### S1: Navigating to a hash on the same page
+
+It's a new entry, but the same page, so the page is updated rather than hidden and shown.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Click **Clear log**.
+3. In **Commands**, type `/a#one` into the box and click **navigate(value)**.
+4. **Check that:**
+   - the address bar shows `/a#one`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a  >/a#one` (`>` marks the current entry)
+   - **Params** includes `hash: "one"`
+   - **Log** is `update a (push)`
+   - **url-changed events** are `/a#one`
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /a#one` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Forward** button.
+8. **Check that:**
+   - the address bar shows `/a#one`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a  >/a#one` (`>` marks the current entry)
+   - **Params** includes `hash: "one"`
+   - **Errors** is empty
+
+### S2: Navigating to just a hash
+
+`navigate('#one')` is short for the current URL with that hash.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `#one` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/a#one`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a  >/a#one` (`>` marks the current entry)
+   - **Params** includes `hash: "one"`
+   - **Errors** is empty
+
+### A10: Navigating to just a hash, when there already is one
+
+**Known to fail.**
+
+The new hash should replace the old one in the URL.
+
+1. Open a **new tab** (so that it has no history) and go to `/a#one`.
+2. In **Commands**, type `#two` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/a#two`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a#one  >/a#two` (`>` marks the current entry)
+   - **Params** includes `hash: "two"`
+   - **Errors** is empty
+
+**What happened instead:** It goes to `/a`, dropping both hashes.
+
+### S3: Navigating to a different query on the same page
+
+The path is the same, so the page is updated.
+
+1. Open a **new tab** (so that it has no history) and go to `/a?x=1`.
+2. Click **Clear log**.
+3. In **Commands**, type `/a?x=2` into the box and click **navigate(value)**.
+4. **Check that:**
+   - the address bar shows `/a?x=2`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a?x=1  >/a?x=2` (`>` marks the current entry)
+   - **Params** includes `x: "2"`
+   - **Log** is `update a (push)`
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/a?x=1`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a?x=1  /a?x=2` (`>` marks the current entry)
+   - **Params** includes `x: "1"`
+   - **Errors** is empty
+
+### A11: The browser changing the hash itself
+
+**Known to fail.**
+
+Setting `location.hash` adds an entry which page manager didn't make. It should be recognised, and the page stay as it is.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Commands**, type `one` into the box and click **location.hash = value**.
+4. **Check that:**
+   - the address bar shows `/b#one`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /b  >/b#one` (`>` marks the current entry)
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /b#one` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /b#one` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Page a is shown, with `/b#one` in the address bar. The new entry has no id, which is taken to mean the first page that was loaded.
+
+### A11-link: A hash link which the app doesn't handle
+
+**Known to fail.**
+
+As A11, by an ordinary `<a href="#section">` which nothing intercepts.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **plain #section link**.
+4. **Check that:**
+   - the address bar shows `/b#section`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /b  >/b#section` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Page a is shown, with `/b#section` in the address bar, as in A11.
+
+### A9: refresh() updates the current page
+
+**Known to fail.**
+
+It shows the page again with its original data, as a `replace` of itself, and doesn't affect history.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **Clear log**.
+4. Click **refresh()**.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **Log** is `update b (replace)`
+   - **Errors** is empty
+
+**What happened instead:** The page is updated, but with no action, so the log says `update b (undefined)`. `refresh()` passes the text "replace" where an event object is needed.
+
+### S4: History works after refresh()
+
+Refreshing shouldn't disturb the entries around it.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **refresh()**.
+4. In **Links**, click `/c`.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### S5: show() shows a page without changing the URL
+
+The address bar and history stay as they were.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Commands**, type `/a` into the box and click **show(value)**.
+3. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/b` (`>` marks the current entry)
+   - **url-changed events** are `/b`
+   - **Errors** is empty
+
+### A7-show: Navigating away from a page shown by show()
+
+**Known to fail.**
+
+The page which is actually visible is the one to hide.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Commands**, type `/a` into the box and click **show(value)**.
+3. In **Links**, click `/c`.
+4. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Pages a and c are both visible. Page manager hides b, which it thinks is still there.
+
+## Reloading and page loads
+
+The stack is kept in session storage, so that history carries on working across page loads.
+
+### L1: Reloading keeps the stack
+
+The current page is shown afresh, and the entries around it are remembered.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Press the browser's **Back** button.
+5. Press the browser's **Reload** button (F5).
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Log** is `boot b`, `show b (load)`
+   - **Errors** is empty
+
+### L2: Forward after a reload
+
+The entry ahead was made before the reload, so its page has to be made again.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Press the browser's **Back** button.
+5. Press the browser's **Reload** button (F5).
+6. Press the browser's **Forward** button.
+7. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### A2: Back after a reload
+
+**Known to fail.**
+
+A very common thing to do. The entry behind is the first one, made by the browser.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Press the browser's **Reload** button (F5).
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Forward** button.
+7. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** The address bar changes to `/a`, but page b stays. An entry with no id is taken to be the nearest one that was loaded, and since the reload that's b itself.
+
+### L3: Back after a reload, to an entry other than the first
+
+As A2, but the entry behind was made by page manager, so has an id.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Press the browser's **Reload** button (F5).
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### A2-jump: Jumping back to the first entry after a reload
+
+**Known to fail.**
+
+As A2, over more than one entry.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Press the browser's **Reload** button (F5).
+5. Hold down the browser's **Back** button and choose the entry **2 places** back.
+6. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** The address bar changes to `/a`, but page c stays.
+
+### L4: Reloading the first page
+
+There's nothing to restore but the one entry.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Press the browser's **Reload** button (F5).
+3. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a` (`>` marks the current entry)
+   - **Errors** is empty
+4. In **Links**, click `/b`.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b` (`>` marks the current entry)
+   - **Errors** is empty
+
+### L5: Reloading twice
+
+The stored stack is removed once it's read, so has to be stored again each time.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Press the browser's **Reload** button (F5).
+5. Press the browser's **Reload** button (F5).
+6. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### L6: Typing a URL adds an entry
+
+It's a new entry, made by the browser, after the ones already there.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In the same tab, type `/c` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Log** is `boot c`, `show c (load)`
+   - **Errors** is empty
+5. In **Links**, click `/d`.
+6. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  /c  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### L7: Back across a typed URL
+
+Going back leaves one loaded page for another. Browsers usually restore the old one just as it was (from their back/forward cache).
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In the same tab, type `/c` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### L12: Back across a typed URL, without the back/forward cache
+
+Going back leaves one loaded page for another. Here the browser loads the old one afresh.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **prevent back/forward cache**.
+3. In **Links**, click `/b`.
+4. In the same tab, type `/c` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### L11: Back then forward through everything, across a typed URL
+
+Every entry should be reachable in both directions, however it was made.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In the same tab, type `/c` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. In **Links**, click `/d`.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+9. Press the browser's **Back** button.
+10. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+11. Press the browser's **Forward** button.
+12. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+13. Press the browser's **Forward** button.
+14. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+15. Press the browser's **Forward** button.
+16. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  /c  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### A13: Back then forward through everything, across a typed URL, without the back/forward cache
+
+**Known to fail.**
+
+Every entry should be reachable in both directions, however it was made. As L11, where the browser loads each page afresh when you return to it. Some browsers always do, and all do sometimes.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **prevent back/forward cache**.
+3. In **Links**, click `/b`.
+4. In the same tab, type `/c` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+5. In **Links**, click `/d`.
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+10. Press the browser's **Back** button.
+11. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+12. Press the browser's **Forward** button.
+13. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+14. Press the browser's **Forward** button.
+15. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+16. Press the browser's **Forward** button.
+17. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  /c  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Going back to `/a` leaves page b visible. After that the `/d` entry is lost, and going forward to it causes an uncaught error.
+
+### A13-typed: Back and forward between typed URLs
+
+**Known to fail.**
+
+None of these entries were made by page manager, so none has an id to find it by.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In the same tab, type `/b` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+3. In the same tab, type `/c` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+9. Press the browser's **Forward** button.
+10. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+11. Press the browser's **Forward** button.
+12. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Going back to `/b` shows the right page, but the stack pointer goes up instead, beyond the end of the stack. With no id to go by, a page restored by the browser is assumed to be one further on.
+
+### A13-typed-fresh: Back and forward between typed URLs, without the back/forward cache
+
+**Known to fail.**
+
+None of these entries were made by page manager, so none has an id to find it by.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **prevent back/forward cache**.
+3. In the same tab, type `/b` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. In the same tab, type `/c` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+5. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+10. Press the browser's **Forward** button.
+11. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+12. Press the browser's **Forward** button.
+13. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Going back to `/b` shows the right page, but adds it to the end of the stack, as if its address had been typed. With no id to go by, it can't tell the difference.
+
+### L8: Typing a URL after going back discards the future
+
+As N5, for an entry made by the browser.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Press the browser's **Back** button.
+5. In the same tab, type `/d` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+6. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### L9: Typing the current URL reloads it
+
+Browsers treat this as a reload, rather than adding an entry.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In the same tab, type `/b` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **Errors** is empty
+
+### L10: Reloading a URL with a query and hash
+
+All of the URL should survive.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/item/1?x=1#one` into the box and click **navigate(value)**.
+3. Press the browser's **Reload** button (F5).
+4. **Check that:**
+   - the address bar shows `/item/1?x=1#one`
+   - **Visible pages** is only `item`, and that's the page you see
+   - **Stack** is `/a  >/item/1?x=1#one` (`>` marks the current entry)
+   - **Params** includes `id: "1"`, `x: "1"`, `hash: "one"`
+   - **Errors** is empty
+
+## Pages which fail
+
+A page's `show` can throw a `PageShowError` to show another page instead, such as when it doesn't exist or isn't allowed. Other errors are unexpected.
+
+### E1: Redirecting by replace
+
+The failing page's entry becomes one for the page shown instead.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Links**, click `/fail-replace-a`.
+3. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/b  >/a` (`>` marks the current entry)
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /a` (`>` marks the current entry)
+   - **Errors** is empty
+
+### E2: Redirecting by replace, on a page load
+
+Someone might arrive at the failing page directly.
+
+1. Open a **new tab** (so that it has no history) and go to `/fail-replace-a`.
+2. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a` (`>` marks the current entry)
+   - **Errors** is empty
+
+### E3: Redirecting by replace, on a page load with history
+
+As E2, with entries before it.
+
+1. Open a **new tab** (so that it has no history) and go to `/c`.
+2. In **Links**, click `/b`.
+3. In the same tab, type `/fail-replace-a` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/c  /b  >/a` (`>` marks the current entry)
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/c  >/b  /a` (`>` marks the current entry)
+   - **Errors** is empty
+
+### E4: Redirecting by replace, to the previous page
+
+It would leave two neighbouring entries for that page, so they're collapsed (see R4).
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Links**, click `/a`.
+3. In **Links**, click `/fail-replace-a`.
+4. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/b  >/a` (`>` marks the current entry)
+   - **Pages in DOM** has `"a": 1`
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /a` (`>` marks the current entry)
+   - **Errors** is empty
+
+### B5: Redirecting by replace, to the first page
+
+**Known to fail.**
+
+As E4, where collapsing leaves just one entry. Both real apps redirect to `/` this way. The browser can't remove the second entry, so page manager leaves one for the default page ahead of it, but that shouldn't be otherwise noticeable.
+
+1. Open a **new tab** (so that it has no history) and go to `/`.
+2. In **Links**, click `/fail-replace`.
+3. **Check that:**
+   - the address bar shows `/`
+   - **Visible pages** is only `root`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Pages in DOM** has `"root": 1`
+   - **Errors** is empty
+4. In **Links**, click `/a`.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/  >/a` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/`
+   - **Visible pages** is only `root`, and that's the page you see
+   - **Stack** is `>/  /a` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** There are two copies of the root page in the DOM, and the entry left ahead is incomplete, so the stack can't be printed.
+
+### E5: Redirecting by push shows the other page
+
+One of the real apps pushes its "forbidden" and "not found" pages.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/fail-push`.
+3. **Check that:**
+   - the address bar shows `/error`
+   - **Visible pages** is only `error`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+
+### A6: Back from a page redirected to by push
+
+**Known to fail.**
+
+You should be able to get back to where you were.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/fail-push`.
+3. Press the browser's **Back** button.
+4. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+
+**What happened instead:** You never can. The failing page is left in history, so Back tries it again, and it pushes the error page again.
+
+### E6: Redirecting with no action shows the other page in place
+
+The URL of the failing page stays in the address bar, as with `show()`.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Links**, click `/fail-show`.
+3. **Check that:**
+   - the address bar shows `/fail-show`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/b  >/fail-show` (`>` marks the current entry)
+   - **Errors** is empty
+
+### A7: Navigating on from a page redirected to with no action
+
+**Known to fail.**
+
+The page which is actually visible is the one to hide.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Links**, click `/fail-show`.
+3. In **Links**, click `/c`.
+4. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/b  /fail-show  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Pages a and c are both visible. Page manager hides the failing page, which it thinks is still there.
+
+### B10: replace() to a page which redirects
+
+**Known to fail.**
+
+A `PageShowError` should be handled however you get to the page.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Links**, click `/c`.
+3. In **Commands**, type `/fail-replace-a` into the box and click **replace(value)**.
+4. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/b  >/a` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** An unhandled rejection, and the loading page stays up. Only `navigate()`, back, forward and page loads handle it.
+
+### B10-confirmed: Leaving unsaved changes for a page which redirects
+
+**Known to fail.**
+
+As B10. Navigating after confirming is a separate path through the code.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Links**, click `/dirty`.
+3. In **Links**, click `/fail-replace-a`.
+4. In the red dialog, click **Leave**.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/b  /dirty  >/a` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** An unhandled rejection, and the loading page stays up.
+
+### A14: An unexpected error doesn't leave the loading page up
+
+**Known to fail.**
+
+There's no page to show, but the loading page suggests that something's still happening.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/crash`.
+3. **Check that:**
+   - the `loading` page isn't one of the **Visible pages**
+
+**What happened instead:** The loading page stays up, until you go elsewhere.
+
+### A14-boot: An unexpected error in boot doesn't leave the loading page up
+
+**Known to fail.**
+
+As A14, where the page couldn't even be made.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/crash-boot`.
+3. **Check that:**
+   - the `loading` page isn't one of the **Visible pages**
+
+**What happened instead:** The loading page stays up, until you go elsewhere.
+
+### A14-load: An unexpected error on a page load doesn't leave the loading page up
+
+**Known to fail.**
+
+As A14, when arriving directly.
+
+1. Open a **new tab** (so that it has no history) and go to `/crash`.
+2. **Check that:**
+   - the `loading` page isn't one of the **Visible pages**
+
+**What happened instead:** The loading page stays up.
+
+### E7: Navigating works after an unexpected error
+
+**Known to fail.**
+
+One broken page shouldn't break the app. Going back here passes through the broken page again.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/crash`.
+3. In **Links**, click `/b`.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+5. Press the browser's **Back** button.
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+
+**What happened instead:** Going back to `/crash` fails again, and forgets that entry's page. The next Back causes an uncaught error, and page a never appears.
+
+### E8: Navigating works after an unexpected error on a page load
+
+**Known to fail.**
+
+As E7, when arriving directly.
+
+1. Open a **new tab** (so that it has no history) and go to `/crash`.
+2. In **Links**, click `/b`.
+3. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+
+**What happened instead:** Nothing happens, as page manager has no current page to navigate from.
+
+## Unsaved changes
+
+A page's `beforeHide` can return a message, in which case the app asks whether to leave. Here it asks in a red dialog.
+
+### U1: Following a link asks first, and can be confirmed
+
+Nothing should change until it's confirmed.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. In **Links**, click `/b`.
+3. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `>/dirty` (`>` marks the current entry)
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+4. In the red dialog, click **Leave**.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/dirty  >/b` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U2: Following a link can be cancelled
+
+Nothing should have changed, and it should ask again next time.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. In **Links**, click `/b`.
+3. In the red dialog, click **Stay**.
+4. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `>/dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+5. In **Links**, click `/b`.
+6. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+
+### U3: It doesn't ask if there's nothing to ask about
+
+`beforeHide` returns nothing when there are no unsaved changes.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. In **Settings**, untick **unsaved changes**.
+3. In **Links**, click `/b`.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/dirty  >/b` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `>/dirty  /b` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U4: Back asks first, and can be confirmed
+
+The browser has already gone back by the time page manager knows, so it goes forward again while it asks.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/dirty`.
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  /b  >/dirty` (`>` marks the current entry)
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+6. In the red dialog, click **Leave**.
+7. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U5: Back can be cancelled, then tried again
+
+Cancelling should leave everything ready to ask again.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/dirty`.
+4. Press the browser's **Back** button.
+5. In the red dialog, click **Stay**.
+6. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  /b  >/dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+9. In the red dialog, click **Leave**.
+10. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U6: Back to the first page asks first
+
+The first entry was made by the browser, so is a special case.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/dirty`.
+3. Press the browser's **Back** button.
+4. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+5. In the red dialog, click **Leave**.
+6. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U7: Forward asks first, and can be confirmed
+
+As U4, in the other direction.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, untick **unsaved changes**.
+3. In **Links**, click `/dirty`.
+4. In **Links**, click `/b`.
+5. Press the browser's **Back** button.
+6. In **Settings**, tick **unsaved changes**.
+7. Press the browser's **Forward** button.
+8. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  >/dirty  /b` (`>` marks the current entry)
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+9. In the red dialog, click **Leave**.
+10. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /dirty  >/b` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U8: Forward can be cancelled
+
+As U5, in the other direction.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, untick **unsaved changes**.
+3. In **Links**, click `/dirty`.
+4. In **Links**, click `/b`.
+5. Press the browser's **Back** button.
+6. In **Settings**, tick **unsaved changes**.
+7. Press the browser's **Forward** button.
+8. In the red dialog, click **Stay**.
+9. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  >/dirty  /b` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### B1-confirm: Jumping back several entries can be confirmed
+
+**Known to fail.**
+
+It should come all the way forward to ask, then go all the way to the entry you chose.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/dirty`.
+5. Hold down the browser's **Back** button and choose the entry **2 places** back.
+6. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+7. In the red dialog, click **Leave**.
+8. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c  /dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+**What happened instead:** While it asks, the address bar shows `/c`, as it only comes forward by one. It does then go to the right entry.
+
+### B1: Jumping back several entries can be cancelled
+
+**Known to fail.**
+
+The browser has gone back several entries, so has to come forward by the same number.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/dirty`.
+5. Hold down the browser's **Back** button and choose the entry **2 places** back.
+6. In the red dialog, click **Stay**.
+7. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  /b  /c  >/dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+**What happened instead:** It only ever comes forward by one, so the address bar is left at `/c`, with the dirty page visible.
+
+### A3-dirty: Forward from a replaced page with unsaved changes asks first
+
+**Known to fail.**
+
+As A3. Asking depends on knowing the direction, in order to undo it.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Press the browser's **Back** button.
+5. In **Commands**, type `/dirty` into the box and click **replace(value)**.
+6. Press the browser's **Forward** button.
+7. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  >/dirty  /c` (`>` marks the current entry)
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+8. In the red dialog, click **Leave**.
+9. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /dirty  >/c` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+**What happened instead:** It never asks. The address bar is left at `/c` with the dirty page visible, as it undoes a move back rather than forward.
+
+### U10: back() asks first
+
+It should be just like the browser's button.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/dirty`.
+3. Click **back()**.
+4. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+5. In the red dialog, click **Leave**.
+6. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U11: back(data, false) doesn't ask
+
+For when the app already knows, such as having just saved.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/dirty`.
+4. Click **back(data, false)**.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U12: It still asks, after a back(data, false) elsewhere
+
+Not asking should only apply the once.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Click **back(data, false)**.
+5. In **Links**, click `/dirty`.
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+
+### U13: replace() doesn't ask
+
+This is a limitation described in the readme, rather than something to aspire to. The test is so that it doesn't change by accident.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/dirty`.
+3. In **Commands**, type `/b` into the box and click **replace(value)**.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U14: Going from one page with unsaved changes to another
+
+Each should ask for itself.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. In **Links**, click `/dirty2`.
+3. In the red dialog, click **Leave**.
+4. **Check that:**
+   - the address bar shows `/dirty2`
+   - **Visible pages** is only `dirty2`, and that's the page you see
+   - **Stack** is `/dirty  >/dirty2` (`>` marks the current entry)
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/dirty2`
+   - **Visible pages** is only `dirty2`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty2?"
+   - **Errors** is empty
+7. In the red dialog, click **Leave**.
+8. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `>/dirty  /dirty2` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U15: It asks after a reload
+
+The page is made afresh, so needs finding again.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Settings**, untick **unsaved changes**.
+4. In **Links**, click `/dirty`.
+5. Press the browser's **Reload** button (F5).
+6. In **Settings**, tick **unsaved changes**.
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+9. In the red dialog, click **Leave**.
+10. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### A15: The browser asks before leaving the site
+
+**Known to fail.**
+
+Leaving the app altogether, or closing the tab, can only be interrupted by the browser's own prompt.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. Click anywhere in the page (browsers only prompt after some interaction), then type `about:blank` in the address bar and press Enter. If the browser asks whether to leave, choose to **stay**.
+3. **Check that:**
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - the browser showed its own "Leave site?" prompt once
+   - **Errors** is empty
+
+**What happened instead:** It leaves without asking. The browser needs telling immediately, but page manager only does so after waiting for the app's own dialog.
+
+### U16: The browser doesn't ask if there's nothing to ask about
+
+Being asked unnecessarily is annoying.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. In **Settings**, untick **unsaved changes**.
+3. Press the browser's **Reload** button (F5).
+4. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - the browser showed its own "Leave site?" prompt zero times
+   - **Errors** is empty
+
+## Signing in
+
+`pageInterrupt` can show another page instead of the one requested, such as to sign in. Afterwards, navigating to `goal` goes to the page originally requested. In the test app, `/secure` needs you to be signed in, and the sign-in page's button navigates to `goal`, or `/c` if there isn't one.
+
+### G1: Being interrupted, then signing in
+
+The whole URL originally requested should be remembered.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/secure?x=1#one` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/sign-in`
+   - **Visible pages** is only `sign-in`, and that's the page you see
+   - **Stack** is `/a  >/sign-in` (`>` marks the current entry)
+   - **Errors** is empty
+4. On the sign-in page, click **Sign in**.
+5. **Check that:**
+   - the address bar shows `/secure?x=1#one`
+   - **Visible pages** is only `secure`, and that's the page you see
+   - **Stack** is `/a  /sign-in  >/secure?x=1#one` (`>` marks the current entry)
+   - **Params** includes `x: "1"`, `hash: "one"`
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/sign-in`
+   - **Visible pages** is only `sign-in`, and that's the page you see
+   - **Stack** is `/a  >/sign-in  /secure?x=1#one` (`>` marks the current entry)
+   - **Errors** is empty
+
+### G2: Not being interrupted when signed in
+
+It should go straight there.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **signed in**.
+3. In **Links**, click `/secure`.
+4. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `secure`, and that's the page you see
+   - **Stack** is `/a  >/secure` (`>` marks the current entry)
+   - **Errors** is empty
+
+### G3: Signing in without being interrupted goes to the fallback
+
+There's no goal if you went to sign in of your own accord.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/sign-in`.
+3. On the sign-in page, click **Sign in**.
+4. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /sign-in  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### G4: A goal is only used once
+
+Signing in again later shouldn't return to an old goal.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/secure`.
+3. On the sign-in page, click **Sign in**.
+4. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `secure`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+5. In **Links**, click `/sign-in`.
+6. On the sign-in page, click **Sign in**.
+7. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+
+### G5: Being interrupted on a page load
+
+The requested URL stays in the address bar, but the sign-in page is what's in the stack.
+
+1. Open a **new tab** (so that it has no history) and go to `/secure`.
+2. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `sign-in`, and that's the page you see
+   - the **Stack** entry marked `>` is `/sign-in`
+   - **Errors** is empty
+3. On the sign-in page, click **Sign in**.
+4. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `secure`, and that's the page you see
+   - **Stack** is `/sign-in  >/secure` (`>` marks the current entry)
+   - **Errors** is empty
+
+### A12: Back after being interrupted on a page load and signing in
+
+**Known to fail.**
+
+It should go back to the entry for the sign-in page, even though both have the same URL.
+
+1. Open a **new tab** (so that it has no history) and go to `/secure`.
+2. On the sign-in page, click **Sign in**.
+3. Press the browser's **Back** button.
+4. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `sign-in`, and that's the page you see
+   - **Stack** is `>/sign-in  /secure` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** The stack pointer and secure page stay as they are. The goal's data says it was a page load, so its entry is mistaken for the first one.
+
+### G6: Being interrupted by going back
+
+Such as having signed out since. The entry stays, but the sign-in page is shown.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **signed in**.
+3. In **Links**, click `/secure`.
+4. In **Links**, click `/b`.
+5. In **Settings**, untick **signed in**.
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `sign-in`, and that's the page you see
+   - **Stack** is `/a  >/secure  /b` (`>` marks the current entry)
+   - **Errors** is empty
+
+### G7: Navigating on after being interrupted by going back
+
+The sign-in page is the one to hide.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **signed in**.
+3. In **Links**, click `/secure`.
+4. In **Links**, click `/b`.
+5. In **Settings**, untick **signed in**.
+6. Press the browser's **Back** button.
+7. In **Links**, click `/c`.
+8. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /secure  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### G8: Reloading when interrupted on a page load
+
+You might reload the sign-in page before using it. It shouldn't add another entry.
+
+1. Open a **new tab** (so that it has no history) and go to `/secure`.
+2. Press the browser's **Reload** button (F5).
+3. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `sign-in`, and that's the page you see
+   - **Stack** is `>/sign-in` (`>` marks the current entry)
+   - **Errors** is empty
+4. On the sign-in page, click **Sign in**.
+5. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `secure`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+
+## Removing history
+
+`removeHistory()` takes entries out of history, such as the steps of a wizard once it's finished. The browser can't do that directly, so page manager goes back to the first entry and adds the others again. In the test app, it removes entries whose path starts with the value.
+
+### X1: Removing an entry from the middle
+
+You should stay on the current page, and going back should miss out what was removed.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. In **Commands**, type `/c` into the box and click **removeHistory(value)**.
+6. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /d` (`>` marks the current entry)
+   - **Errors** is empty
+9. Press the browser's **Back** button.
+10. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /d` (`>` marks the current entry)
+   - **Errors** is empty
+11. Hold down the browser's **Forward** button and choose the entry **2 places** forward.
+12. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### X2: Removing several entries
+
+As for a wizard of several steps.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/item/1`.
+3. In **Links**, click `/item/2`.
+4. In **Links**, click `/b`.
+5. In **Commands**, type `/item` into the box and click **removeHistory(value)**.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b` (`>` marks the current entry)
+   - **Errors** is empty
+
+### X3: Removing the first entry
+
+The first entry is replaced by the one after it.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Commands**, type `/a` into the box and click **removeHistory(value)**.
+5. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### X4: Removing nothing
+
+If nothing matches, nothing should happen.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **Clear log**.
+4. In **Commands**, type `/zzz` into the box and click **removeHistory(value)**.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **Log** is empty
+   - **url-changed events** are empty
+   - **Errors** is empty
+
+### X5: Navigating after removing history
+
+Everything should carry on as normal.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. In **Commands**, type `/c` into the box and click **removeHistory(value)**.
+6. In **Links**, click `/item/1`.
+7. **Check that:**
+   - the address bar shows `/item/1`
+   - **Visible pages** is only `item`, and that's the page you see
+   - **Stack** is `/a  /b  /d  >/item/1` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  >/d  /item/1` (`>` marks the current entry)
+   - **Errors** is empty
+
+### X6: Removing all but the current entry
+
+The browser can't be left with just one entry once it has two, so an entry for the default page is left ahead. You should stay where you are, with nothing behind.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Click **removeHistory(all but current)**.
+5. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Errors** is empty
+
+### B5-remove: The entry left ahead is a proper one
+
+**Known to fail.**
+
+Having removed all but the current entry, the entry left ahead should be complete, and going forward to it work.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **removeHistory(all but current)**.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /` (`>` marks the current entry)
+   - **Errors** is empty
+5. Press the browser's **Forward** button.
+6. **Check that:**
+   - the address bar shows `/`
+   - **Visible pages** is only `root`, and that's the page you see
+   - **Stack** is `/b  >/` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** It's incomplete, so the stack can't be printed.
+
+### B3: Removing an entry ahead, when at the first
+
+**Known to fail.**
+
+There's nowhere to go back to, as you're already at the first entry.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Press the browser's **Back** button.
+4. In **Commands**, type `/b` into the box and click **removeHistory(value)**.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is `/a`
+   - the test app is still there (you haven't left it)
+   - **Errors** is empty
+
+**What happened instead:** It goes back anyway, which leaves the app.
+
+### B4: Removing an entry when not at the end
+
+**Known to fail.**
+
+You should stay on the current page, with the entries ahead still there.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. Press the browser's **Back** button.
+6. In **Commands**, type `/b` into the box and click **removeHistory(value)**.
+7. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  >/c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Forward** button.
+9. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /c  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** The address bar and stack go to `/d`, the last entry, with page c still visible.
+
+### X7: Removing history from a page with unsaved changes doesn't ask
+
+You aren't leaving the page, so there's nothing to ask about.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/dirty`.
+5. In **Commands**, type `/c` into the box and click **removeHistory(value)**.
+6. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  /b  >/dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### B2: Going back from a page with unsaved changes, having removed history
+
+**Known to fail.**
+
+It should ask, then go back by one entry.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/dirty`.
+5. In **Commands**, type `/c` into the box and click **removeHistory(value)**.
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+8. In the red dialog, click **Leave**.
+9. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+**What happened instead:** The address bar is at `/b` while it asks, and then it goes back another, to `/a`. Going back through history to rewrite it was itself treated as leaving the page, and page manager is left part way through asking.
+
+### A5-remove: Removing history after a reload
+
+After a reload the stack is restored, but the pages of earlier entries haven't been made yet.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. Press the browser's **Reload** button (F5).
+6. In **Commands**, type `/c` into the box and click **removeHistory(value)**.
+7. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - the tab's title is "Page d"
+   - **Stack** is `/a  /b  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the tab's title is "Page b"
+   - **Stack** is `/a  >/b  /d` (`>` marks the current entry)
+   - **Errors** is empty
+10. Press the browser's **Back** button.
+11. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /d` (`>` marks the current entry)
+   - **Errors** is empty
+12. Hold down the browser's **Forward** button and choose the entry **2 places** forward.
+13. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### X8: The title is the current page's after removing history
+
+Removing history adds entries for several pages, but you stay on the current one, so the tab's title should be its.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. In **Commands**, type `/b` into the box and click **removeHistory(value)**.
+6. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - the tab's title is "Page d"
+   - **Stack** is `/a  /c  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+
+## Doing things in quick succession
+
+Pages can take a while to load and hide, and people don't wait. Whatever happens, you should end up with the right page, and only that one. The `slow` pages take 0.8 seconds to hide or load, to give you time.
+
+### A4: Two quick presses of Back
+
+**Known to fail.**
+
+Probably the commonest case.
+
+1. Open a **new tab** (so that it has no history) and go to `/slow1`.
+2. In **Links**, click `/slow2`.
+3. In **Links**, click `/slow3`.
+4. Do the following **quickly**, all within half a second, before the first has finished:
+   - Press the browser's **Back** button.
+   - Press the browser's **Back** button.
+5. Wait about 2 seconds.
+6. **Check that:**
+   - the address bar shows `/slow1`
+   - **Visible pages** is only `slow1`, and that's the page you see
+   - **Stack** is `>/slow1  /slow2  /slow3` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Two pages are visible, and the stack pointer is -1. The second move is worked out before the pointer has moved for the first.
+
+### A4-forward: Two quick presses of Forward
+
+**Known to fail.**
+
+As A4, in the other direction.
+
+1. Open a **new tab** (so that it has no history) and go to `/slow1`.
+2. In **Links**, click `/slow2`.
+3. In **Links**, click `/slow3`.
+4. Hold down the browser's **Back** button and choose the entry **2 places** back.
+5. Do the following **quickly**, all within half a second, before the first has finished:
+   - Press the browser's **Forward** button.
+   - Press the browser's **Forward** button.
+6. Wait about 2 seconds.
+7. **Check that:**
+   - the address bar shows `/slow3`
+   - **Visible pages** is only `slow3`, and that's the page you see
+   - **Stack** is `/slow1  /slow2  >/slow3` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Two pages are visible, and the stack pointer is beyond the end.
+
+### A4-back-forward: Back then quickly Forward
+
+**Known to fail.**
+
+Such as changing your mind. You should end up where you started.
+
+1. Open a **new tab** (so that it has no history) and go to `/slow1`.
+2. In **Links**, click `/slow2`.
+3. In **Links**, click `/slow3`.
+4. Press the browser's **Back** button.
+5. Do the following **quickly**, all within half a second, before the first has finished:
+   - Press the browser's **Back** button.
+   - Press the browser's **Forward** button.
+6. Wait about 2 seconds.
+7. **Check that:**
+   - the address bar shows `/slow2`
+   - **Visible pages** is only `slow2`, and that's the page you see
+   - **Stack** is `/slow1  >/slow2  /slow3` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Page slow1 is visible and the stack pointer is at `/slow1`, but the address bar is at `/slow2`.
+
+### A4-links: Two different links in quick succession
+
+**Known to fail.**
+
+The last one clicked should be the one shown.
+
+1. Open a **new tab** (so that it has no history) and go to `/slow1`.
+2. Do the following **quickly**, all within half a second, before the first has finished:
+   - In **Links**, click `/slow2`.
+   - In **Links**, click `/slow3`.
+3. Wait about 2 seconds.
+4. **Check that:**
+   - the address bar shows `/slow3`
+   - **Visible pages** is only `slow3`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+
+**What happened instead:** Both pages are visible.
+
+### A4-same: The same link twice in quick succession
+
+**Known to fail.**
+
+A double click, on a page which hasn't been loaded before. It should only be made once.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Do the following **quickly**, all within half a second, before the first has finished:
+   - In **Links**, click `/slow-load`.
+   - In **Links**, click `/slow-load`.
+3. Wait about 2 seconds.
+4. **Check that:**
+   - the address bar shows `/slow-load`
+   - **Visible pages** is only `slow-load`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Pages in DOM** has `"slow-load": 1`
+   - **Markup loads** has `"slow-load": 1`
+   - **Errors** is empty
+
+**What happened instead:** Two copies of the page are made, and both are visible.
+
+### A4-link-back: A link then quickly Back
+
+**Known to fail.**
+
+Whether or not the link counts, the address bar and page should agree.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/slow1`.
+3. Do the following **quickly**, all within half a second, before the first has finished:
+   - In **Links**, click `/b`.
+   - Press the browser's **Back** button.
+4. Wait about 2 seconds.
+5. **Check that:**
+   - the **Stack** entry marked `>` is the same as the address bar
+   - there's exactly one page in **Visible pages**, and it's the one named in the address bar
+   - **Errors** is empty
+
+**What happened instead:** Pages a and b are both visible, the address bar is at `/b`, and the stack pointer at `/slow1`.
+
+### A4-back-link: Back then quickly a link
+
+**Known to fail.**
+
+The link was last, so should be the one shown.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/slow1`.
+3. In **Links**, click `/slow2`.
+4. Do the following **quickly**, all within half a second, before the first has finished:
+   - Press the browser's **Back** button.
+   - In **Links**, click `/c`.
+5. Wait about 2 seconds.
+6. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /slow1  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Pages slow1 and c are both visible.
+
+### A4-leave: A slow page, left before it has loaded
+
+**Known to fail.**
+
+It shouldn't appear once it does load.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Do the following **quickly**, all within half a second, before the first has finished:
+   - In **Links**, click `/slow-load`.
+   - In **Links**, click `/b`.
+3. Wait about 2 seconds.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+
+**What happened instead:** The slow page appears alongside b once it has loaded, and the address bar changes to it.
+
+### A4-replace: Two quick replaces
+
+Such as changing a filter twice. The last should be the one shown.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/filters`.
+3. Do the following **quickly**, all within half a second, before the first has finished:
+   - In **Commands**, type `/filters?show=1` into the box and click **replace(value)**.
+   - In **Commands**, type `/filters?show=2` into the box and click **replace(value)**.
+4. **Check that:**
+   - the address bar shows `/filters?show=2`
+   - **Visible pages** is only `filters`, and that's the page you see
+   - **Stack** is `/a  >/filters?show=2` (`>` marks the current entry)
+   - **Params** includes `show: "2"`
+   - **Errors** is empty
+
+### O1: Reloading part way through a navigation
+
+Reloading abandons whatever was happening. The address bar and page should agree.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/slow1`.
+3. Do the following **quickly**, all within half a second, before the first has finished:
+   - In **Links**, click `/b`.
+   - Press the browser's **Reload** button (F5).
+4. Wait about 1 seconds.
+5. **Check that:**
+   - the **Stack** entry marked `>` is the same as the address bar
+   - there's exactly one page in **Visible pages**, and it's the one named in the address bar
+   - **Errors** is empty
+
+## Caching
+
+Pages are kept once made. By default there's one for each path, or with `cacheMarkupBy: 'route'` one for each route. Markup is only loaded once for each route.
+
+### C1: Cached by path, each path has its own page
+
+The pages are separate, so each can keep its own contents.
+
+1. Open a **new tab** (so that it has no history) and go to `/item/1`.
+2. In **Links**, click `/item/2`.
+3. **Check that:**
+   - the address bar shows `/item/2`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Booted** says `booted for /item/2`
+   - **Pages in DOM** has `"item": 2`
+   - **Markup loads** has `"item": 1`
+   - **Errors** is empty
+4. Click **Clear log**.
+5. In **Links**, click `/item/1`.
+6. **Check that:**
+   - the address bar shows `/item/1`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Booted** says `booted for /item/1`
+   - **Log** is `hide item`, `show item (push)`
+   - **Pages in DOM** has `"item": 2`
+   - **Errors** is empty
+
+### C2: Cached by path, the query and hash don't matter
+
+They're the same path, so the same page.
+
+1. Open a **new tab** (so that it has no history) and go to `/item/1?x=1`.
+2. In **Links**, click `/a`.
+3. In **Commands**, type `/item/1?x=2#one` into the box and click **navigate(value)**.
+4. **Check that:**
+   - the address bar shows `/item/1?x=2#one`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `x: "2"`, `hash: "one"`
+   - **Booted** says `booted for /item/1?x=1`
+   - **Pages in DOM** has `"item": 1`
+   - **Errors** is empty
+
+### C3: Cached by path, case matters
+
+Ids can differ only by case. Before router 2 these shared a page, so could show the wrong item.
+
+1. Open a **new tab** (so that it has no history) and go to `/item/AbC`.
+2. In **Links**, click `/item/aBc`.
+3. **Check that:**
+   - the address bar shows `/item/aBc`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `id: "aBc"`
+   - **Booted** says `booted for /item/aBc`
+   - **Pages in DOM** has `"item": 2`
+   - **Errors** is empty
+
+### C4: Cached by route, one page is shared
+
+The page is hidden and shown again with new parameters, but not booted again.
+
+1. Open a **new tab** (so that it has no history) and go to `/shared/1`.
+2. Click **Clear log**.
+3. In **Links**, click `/shared/2`.
+4. **Check that:**
+   - the address bar shows `/shared/2`
+   - **Visible pages** is only `shared`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `id: "2"`
+   - **Booted** says `booted for /shared/1`
+   - **Log** is `hide shared`, `show shared (push)`
+   - **Pages in DOM** has `"shared": 1`
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/shared/1`
+   - **Visible pages** is only `shared`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `id: "1"`
+   - **Pages in DOM** has `"shared": 1`
+   - **Errors** is empty
+
+### B7: Navigating after purgeCache()
+
+**Known to fail.**
+
+`purgeCache()` discards pages, such as on signing out. The app should still work.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **purgeCache()**.
+4. In **Links**, click `/c`.
+5. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Nothing is visible, as the loading page has been discarded too, so can't be shown.
+
+### B7-back: Going back after purgeCache()
+
+**Known to fail.**
+
+The page has to be made again.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **purgeCache()**.
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Nothing is visible, as in B7.
+
+### B7-current: The current page stays after purgeCache()
+
+**Known to fail.**
+
+It's in use, so discarding it leaves nothing to look at.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **purgeCache()**.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+
+**What happened instead:** Nothing is visible.
+
+## Parameters
+
+Parameters come from the path, query and hash. They're given to pages along with page manager's own data, which they mustn't interfere with.
+
+### P1: Parameters from the path, query and hash
+
+All are given to the page, decoded.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/item/a%20b%2Fc?x=1&y=2%203&y=4&flag#one` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/item/a%20b%2Fc?x=1&y=2%203&y=4&flag#one`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `id: "a b/c"`, `x: "1"`, `y: ["2 3","4"]`, `flag: null`, `hash: "one"`
+   - **Errors** is empty
+
+### P2: Parameters on a page load
+
+As P1, arriving directly.
+
+1. Open a **new tab** (so that it has no history) and go to `/item/a%20b?x=1&flag#one`.
+2. **Check that:**
+   - the address bar shows `/item/a%20b?x=1&flag#one`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `id: "a b"`, `x: "1"`, `flag: null`, `hash: "one"`
+   - **Errors** is empty
+
+### P3: A badly encoded parameter
+
+A bad link shouldn't stop the page from working. Before router 2 it did.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/item/1?x=100%` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/item/1?x=100%`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `id: "1"`, `x: "100%"`
+   - **Errors** is empty
+
+### P4: Repeated parameters on a page load
+
+Before router 2 this left the loading page up forever.
+
+1. Open a **new tab** (so that it has no history) and go to `/a?x=1&x=2`.
+2. **Check that:**
+   - the address bar shows `/a?x=1&x=2`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `x: ["1","2"]`
+   - **Errors** is empty
+
+### A8: A parameter called event, on the first page
+
+**Known to fail.**
+
+Any link could have this in its query. Page manager's own event shouldn't be affected, as it's needed to go back.
+
+1. Open a **new tab** (so that it has no history) and go to `/a?event=x`.
+2. **Check that:**
+   - the address bar shows `/a?event=x`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Params** includes `event: "x"`
+   - **Errors** is empty
+3. In **Links**, click `/b`.
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/a?event=x`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a?event=x  /b` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** Going back causes an uncaught error, and page b stays. The parameter is taken for an existing event, so the original event is never recorded.
+
+### A8-original: A parameter called originalEvent, on the first page
+
+**Known to fail.**
+
+As A8. Page manager uses its own original event to recognise the first entry.
+
+1. Open a **new tab** (so that it has no history) and go to `/a?originalEvent=x`.
+2. In **Links**, click `/b`.
+3. Press the browser's **Back** button.
+4. Press the browser's **Forward** button.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/a?originalEvent=x`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a?originalEvent=x  /b` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** The second time you go back, there's an uncaught error, and page b stays. The parameter replaced the original event the first time.
+
+### A8-scroll: A parameter called scrollY
+
+**Known to fail.**
+
+Pages scroll to the position page manager gives them, which is for returning to where you were. A link shouldn't be able to set it.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b?scrollY=400` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/b?scrollY=400`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `scrollY: "400"`
+   - **Scroll** is about 0
+   - **Errors** is empty
+
+**What happened instead:** The page starts scrolled down by 400.
+
+### P5: A parameter called route
+
+As A8. The route given to the page should be the real one.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b?route=x` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/b?route=x`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b?route=x` (`>` marks the current entry)
+   - **Params** includes `route: "x"`
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty

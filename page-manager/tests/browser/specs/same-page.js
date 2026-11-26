@@ -1,0 +1,127 @@
+import { area, scenario } from '../scenario.js';
+import * as s from '../steps.js';
+
+area('Staying on the same page', 'Hash changes, query changes, refreshing, and showing without navigating.');
+
+scenario({
+	id: 'S1', title: 'Navigating to a hash on the same page',
+	why: 'It\'s a new entry, but the same page, so the page is updated rather than hidden and shown.',
+	steps: [
+		s.open('/a'),
+		s.clearLog(),
+		s.navigate('/a#one'),
+		s.expect({ url: '/a#one', page: 'a', stack: ['/a', '>/a#one'], calls: ['update a (push)'], params: { hash: 'one' }, events: ['/a#one'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/a#one'] }),
+		s.forward(),
+		s.expect({ url: '/a#one', page: 'a', stack: ['/a', '>/a#one'], params: { hash: 'one' } })
+	]
+});
+
+scenario({
+	id: 'S2', title: 'Navigating to just a hash',
+	why: '`navigate(\'#one\')` is short for the current URL with that hash.',
+	steps: [
+		s.open('/a'),
+		s.navigate('#one'),
+		s.expect({ url: '/a#one', page: 'a', stack: ['/a', '>/a#one'], params: { hash: 'one' } })
+	]
+});
+
+scenario({
+	id: 'A10', title: 'Navigating to just a hash, when there already is one',
+	why: 'The new hash should replace the old one in the URL.',
+	now: 'It goes to `/a`, dropping both hashes.',
+	steps: [
+		s.open('/a#one'),
+		s.navigate('#two'),
+		s.expect({ url: '/a#two', page: 'a', stack: ['/a#one', '>/a#two'], params: { hash: 'two' } })
+	]
+});
+
+scenario({
+	id: 'S3', title: 'Navigating to a different query on the same page',
+	why: 'The path is the same, so the page is updated.',
+	steps: [
+		s.open('/a?x=1'),
+		s.clearLog(),
+		s.navigate('/a?x=2'),
+		s.expect({ url: '/a?x=2', page: 'a', stack: ['/a?x=1', '>/a?x=2'], calls: ['update a (push)'], params: { x: '2' } }),
+		s.back(),
+		s.expect({ url: '/a?x=1', page: 'a', stack: ['>/a?x=1', '/a?x=2'], params: { x: '1' } })
+	]
+});
+
+scenario({
+	id: 'A11', title: 'The browser changing the hash itself',
+	why: 'Setting `location.hash` adds an entry which page manager didn\'t make. It should be recognised, and the page stay as it is.',
+	now: 'Page a is shown, with `/b#one` in the address bar. The new entry has no id, which is taken to mean the first page that was loaded.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.setHash('one'),
+		s.expect({ url: '/b#one', page: 'b', stack: ['/a', '/b', '>/b#one'] }),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b', '/b#one'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/b', '/b#one'] })
+	]
+});
+
+scenario({
+	id: 'A11-link', title: 'A hash link which the app doesn\'t handle',
+	why: 'As A11, by an ordinary `<a href="#section">` which nothing intercepts.',
+	now: 'Page a is shown, with `/b#section` in the address bar, as in A11.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.plainHashLink(),
+		s.expect({ url: '/b#section', page: 'b', stack: ['/a', '/b', '>/b#section'] })
+	]
+});
+
+scenario({
+	id: 'A9', title: 'refresh() updates the current page',
+	why: 'It shows the page again with its original data, as a `replace` of itself, and doesn\'t affect history.',
+	now: 'The page is updated, but with no action, so the log says `update b (undefined)`. `refresh()` passes the text "replace" where an event object is needed.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.clearLog(),
+		s.refresh(),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b'], calls: ['update b (replace)'] })
+	]
+});
+
+scenario({
+	id: 'S4', title: 'History works after refresh()',
+	why: 'Refreshing shouldn\'t disturb the entries around it.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.refresh(),
+		s.link('/c'),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b', '/c'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/b', '/c'] })
+	]
+});
+
+scenario({
+	id: 'S5', title: 'show() shows a page without changing the URL',
+	why: 'The address bar and history stay as they were.',
+	steps: [
+		s.open('/b'),
+		s.show('/a'),
+		s.expect({ url: '/b', page: 'a', stack: ['>/b'], events: ['/b'] })
+	]
+});
+
+scenario({
+	id: 'A7-show', title: 'Navigating away from a page shown by show()',
+	why: 'The page which is actually visible is the one to hide.',
+	now: 'Pages a and c are both visible. Page manager hides b, which it thinks is still there.',
+	steps: [
+		s.open('/b'),
+		s.show('/a'),
+		s.link('/c'),
+		s.expect({ url: '/c', page: 'c', stack: ['/b', '>/c'] })
+	]
+});

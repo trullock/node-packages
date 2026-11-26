@@ -1,0 +1,249 @@
+import { area, scenario } from '../scenario.js';
+import * as s from '../steps.js';
+
+area('Unsaved changes', 'A page\'s `beforeHide` can return a message, in which case the app asks whether to leave. Here it asks in a red dialog.');
+
+scenario({
+	id: 'U1', title: 'Following a link asks first, and can be confirmed',
+	why: 'Nothing should change until it\'s confirmed.',
+	steps: [
+		s.open('/dirty'),
+		s.link('/b'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?', stack: ['>/dirty'] }),
+		s.answer('Leave'),
+		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/dirty', '>/b'] })
+	]
+});
+
+scenario({
+	id: 'U2', title: 'Following a link can be cancelled',
+	why: 'Nothing should have changed, and it should ask again next time.',
+	steps: [
+		s.open('/dirty'),
+		s.link('/b'),
+		s.answer('Stay'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: null, stack: ['>/dirty'] }),
+		s.link('/b'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?' })
+	]
+});
+
+scenario({
+	id: 'U3', title: 'It doesn\'t ask if there\'s nothing to ask about',
+	why: '`beforeHide` returns nothing when there are no unsaved changes.',
+	steps: [
+		s.open('/dirty'),
+		s.setting('unsaved', false),
+		s.link('/b'),
+		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/dirty', '>/b'] }),
+		s.back(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: null, stack: ['>/dirty', '/b'] })
+	]
+});
+
+scenario({
+	id: 'U4', title: 'Back asks first, and can be confirmed',
+	why: 'The browser has already gone back by the time page manager knows, so it goes forward again while it asks.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/dirty'),
+		s.back(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?', stack: ['/a', '/b', '>/dirty'] }),
+		s.answer('Leave'),
+		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/a', '>/b', '/dirty'] })
+	]
+});
+
+scenario({
+	id: 'U5', title: 'Back can be cancelled, then tried again',
+	why: 'Cancelling should leave everything ready to ask again.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/dirty'),
+		s.back(),
+		s.answer('Stay'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: null, stack: ['/a', '/b', '>/dirty'] }),
+		s.back(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?' }),
+		s.answer('Leave'),
+		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/a', '>/b', '/dirty'] })
+	]
+});
+
+scenario({
+	id: 'U6', title: 'Back to the first page asks first',
+	why: 'The first entry was made by the browser, so is a special case.',
+	steps: [
+		s.open('/a'), s.link('/dirty'),
+		s.back(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?' }),
+		s.answer('Leave'),
+		s.expect({ url: '/a', page: 'a', dialog: null, stack: ['>/a', '/dirty'] })
+	]
+});
+
+scenario({
+	id: 'U7', title: 'Forward asks first, and can be confirmed',
+	why: 'As U4, in the other direction.',
+	steps: [
+		s.open('/a'),
+		s.setting('unsaved', false),
+		s.link('/dirty'), s.link('/b'),
+		s.back(),
+		s.setting('unsaved', true),
+		s.forward(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?', stack: ['/a', '>/dirty', '/b'] }),
+		s.answer('Leave'),
+		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/a', '/dirty', '>/b'] })
+	]
+});
+
+scenario({
+	id: 'U8', title: 'Forward can be cancelled',
+	why: 'As U5, in the other direction.',
+	steps: [
+		s.open('/a'),
+		s.setting('unsaved', false),
+		s.link('/dirty'), s.link('/b'),
+		s.back(),
+		s.setting('unsaved', true),
+		s.forward(),
+		s.answer('Stay'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: null, stack: ['/a', '>/dirty', '/b'] })
+	]
+});
+
+scenario({
+	id: 'B1-confirm', title: 'Jumping back several entries can be confirmed',
+	why: 'It should come all the way forward to ask, then go all the way to the entry you chose.',
+	now: 'While it asks, the address bar shows `/c`, as it only comes forward by one. It does then go to the right entry.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/dirty'),
+		s.jump(-2),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?' }),
+		s.answer('Leave'),
+		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/a', '>/b', '/c', '/dirty'] })
+	]
+});
+
+scenario({
+	id: 'B1', title: 'Jumping back several entries can be cancelled',
+	why: 'The browser has gone back several entries, so has to come forward by the same number.',
+	now: 'It only ever comes forward by one, so the address bar is left at `/c`, with the dirty page visible.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/dirty'),
+		s.jump(-2),
+		s.answer('Stay'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: null, stack: ['/a', '/b', '/c', '>/dirty'] })
+	]
+});
+
+scenario({
+	id: 'A3-dirty', title: 'Forward from a replaced page with unsaved changes asks first',
+	why: 'As A3. Asking depends on knowing the direction, in order to undo it.',
+	now: 'It never asks. The address bar is left at `/c` with the dirty page visible, as it undoes a move back rather than forward.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'),
+		s.back(),
+		s.replace('/dirty'),
+		s.forward(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?', stack: ['/a', '>/dirty', '/c'] }),
+		s.answer('Leave'),
+		s.expect({ url: '/c', page: 'c', dialog: null, stack: ['/a', '/dirty', '>/c'] })
+	]
+});
+
+scenario({
+	id: 'U10', title: 'back() asks first',
+	why: 'It should be just like the browser\'s button.',
+	steps: [
+		s.open('/a'), s.link('/dirty'),
+		s.pmBack(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?' }),
+		s.answer('Leave'),
+		s.expect({ url: '/a', page: 'a', dialog: null, stack: ['>/a', '/dirty'] })
+	]
+});
+
+scenario({
+	id: 'U11', title: 'back(data, false) doesn\'t ask',
+	why: 'For when the app already knows, such as having just saved.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/dirty'),
+		s.pmBackNoCheck(),
+		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/a', '>/b', '/dirty'] })
+	]
+});
+
+scenario({
+	id: 'U12', title: 'It still asks, after a back(data, false) elsewhere',
+	why: 'Not asking should only apply the once.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'),
+		s.pmBackNoCheck(),
+		s.link('/dirty'),
+		s.back(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?' })
+	]
+});
+
+scenario({
+	id: 'U13', title: 'replace() doesn\'t ask',
+	why: 'This is a limitation described in the readme, rather than something to aspire to. The test is so that it doesn\'t change by accident.',
+	steps: [
+		s.open('/a'), s.link('/dirty'),
+		s.replace('/b'),
+		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/a', '>/b'] })
+	]
+});
+
+scenario({
+	id: 'U14', title: 'Going from one page with unsaved changes to another',
+	why: 'Each should ask for itself.',
+	steps: [
+		s.open('/dirty'),
+		s.link('/dirty2'),
+		s.answer('Leave'),
+		s.expect({ url: '/dirty2', page: 'dirty2', stack: ['/dirty', '>/dirty2'] }),
+		s.back(),
+		s.expect({ url: '/dirty2', page: 'dirty2', dialog: 'Leave dirty2?' }),
+		s.answer('Leave'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: null, stack: ['>/dirty', '/dirty2'] })
+	]
+});
+
+scenario({
+	id: 'U15', title: 'It asks after a reload',
+	why: 'The page is made afresh, so needs finding again.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.setting('unsaved', false),
+		s.link('/dirty'),
+		s.reload(),
+		s.setting('unsaved', true),
+		s.back(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?' }),
+		s.answer('Leave'),
+		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/a', '>/b', '/dirty'] })
+	]
+});
+
+scenario({
+	id: 'A15', title: 'The browser asks before leaving the site',
+	why: 'Leaving the app altogether, or closing the tab, can only be interrupted by the browser\'s own prompt.',
+	now: 'It leaves without asking. The browser needs telling immediately, but page manager only does so after waiting for the app\'s own dialog.',
+	steps: [
+		s.open('/dirty'),
+		s.leaveSite(),
+		s.expect({ prompts: 1, page: 'dirty' })
+	]
+});
+
+scenario({
+	id: 'U16', title: 'The browser doesn\'t ask if there\'s nothing to ask about',
+	why: 'Being asked unnecessarily is annoying.',
+	steps: [
+		s.open('/dirty'),
+		s.setting('unsaved', false),
+		s.reload(),
+		s.expect({ prompts: 0, url: '/dirty', page: 'dirty' })
+	]
+});

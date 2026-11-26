@@ -1,0 +1,268 @@
+import * as pageManager from '@trullock/page-manager';
+
+const { PageShowError } = pageManager;
+const $ = selector => document.querySelector(selector);
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// --- settings, kept for the life of the tab so that they survive page loads ---
+
+const settings = {
+	get: name => (sessionStorage.getItem('fixture.' + name) ?? (name == 'unsaved' ? 'yes' : 'no')) == 'yes',
+	set: (name, value) => sessionStorage.setItem('fixture.' + name, value ? 'yes' : 'no')
+};
+
+document.querySelectorAll('[data-setting]').forEach($input => {
+	$input.checked = settings.get($input.dataset.setting);
+	$input.addEventListener('change', () => settings.set($input.dataset.setting, $input.checked));
+});
+
+// Browsers may keep a page they're leaving just as it is (the back/forward cache), in case you come back to it. Not all do,
+// and none do always, so it has to work both ways. This makes the browser forget any it's kept.
+if (settings.get('noCache'))
+	await fetch('/_clear-cache');
+
+// --- pages ---
+
+const log = [];
+const events = [];
+const counts = { loadMarkup: {}, loadPageClass: {}, prepareMarkup: 0, attachMarkup: 0 };
+
+window.addEventListener('page-manager.url-changed', e => events.push(e.detail.url));
+
+function record(method, name, opts)
+{
+	// the loading page comes and goes constantly, and is covered by which pages are visible
+	if (name != 'loading')
+		log.push(`${method} ${name}` + (opts ? ` (${opts.event?.action})` : ''));
+}
+
+function add(name, routes, behaviour = {})
+{
+	class FixturePage {
+		constructor($page) {
+			this.$page = $page;
+			$page.dataset.page = name;
+			$page.innerHTML = `<h1>${name}</h1><p class="params"></p><p class="boot"></p>`;
+			if (behaviour.html)
+				$page.insertAdjacentHTML('beforeend', behaviour.html);
+		}
+
+		get title() { return 'Page ' + name; }
+
+		render(opts) {
+			this.$page.querySelector('.params').textContent = JSON.stringify(opts.route?.params);
+			this.data = opts;
+		}
+
+		async boot(opts) {
+			record('boot', name);
+			this.$page.querySelector('.boot').textContent = 'booted for ' + opts.route?.url;
+			await behaviour.boot?.(opts);
+		}
+
+		async show(opts) {
+			record('show', name, opts);
+			await behaviour.show?.(opts);
+			this.render(opts);
+			this.$page.style.display = 'block';
+			// as the real apps do
+			if (name != 'loading')
+				setTimeout(() => window.scroll(0, opts.scrollY || 0), 1);
+		}
+
+		async update(opts) {
+			record('update', name, opts);
+			this.render(opts);
+		}
+
+		async hide() {
+			record('hide', name);
+			if (behaviour.slowHide)
+				await wait(behaviour.slowHide);
+			this.$page.style.display = 'none';
+		}
+
+		destroy() { record('destroy', name); }
+	}
+
+	if (behaviour.dirty)
+		FixturePage.prototype.beforeHide = () => settings.get('unsaved') ? `Leave ${name}?` : null;
+
+	pageManager.registerPage({
+		...(typeof routes == 'string' ? { name, route: routes } : { namedRoutes: routes }),
+		...(behaviour.lazy ? { loadPageClass: async () => { counts.loadPageClass[name] = (counts.loadPageClass[name] || 0) + 1; await wait(50); return FixturePage; } } : { pageClass: FixturePage }),
+		loadMarkup: async () => {
+			counts.loadMarkup[name] = (counts.loadMarkup[name] || 0) + 1;
+			if (behaviour.slowLoad)
+				await wait(behaviour.slowLoad);
+			let $div = document.createElement('div');
+			$div.style.display = 'none';
+			return $div;
+		},
+		...behaviour.options
+	});
+}
+
+const fail = (...args) => ({ show() { throw new PageShowError(...args); } });
+
+add('loading', '/loading');
+add('error-404', '/404');
+add('root', '/');
+for (let name of ['a', 'b', 'c', 'd'])
+	add(name, '/' + name);
+// 800ms, so that there's time to do things by hand whilst it's hiding or loading
+for (let name of ['slow1', 'slow2', 'slow3'])
+	add(name, '/' + name, { slowHide: 800 });
+add('slow-load', '/slow-load', { slowLoad: 800 });
+add('item', '/item/{id}');
+add('shared', '/shared/{id}', { options: { cacheMarkupBy: 'route' } });
+add('multi', { 'multi-one': '/multi/one', 'multi-two': '/multi/two/{id}' });
+add('lazy', '/lazy', { lazy: true });
+add('filters', '/filters');
+add('dirty', '/dirty', { dirty: true });
+add('dirty2', '/dirty2', { dirty: true });
+add('error', '/error');
+add('secure', '/secure', { options: { extra: { auth: true } } });
+add('sign-in', '/sign-in', { html: '<button data-do="signIn">Sign in</button>' });
+add('fail-replace', '/fail-replace', fail('/', 'Failed', {}, 'replace'));
+add('fail-replace-a', '/fail-replace-a', fail('/a', 'Failed', {}, 'replace'));
+add('fail-push', '/fail-push', fail('/error', 'Failed', {}, 'push'));
+add('fail-show', '/fail-show', fail('/a', 'Failed'));
+add('crash', '/crash', { show() { throw new Error('crash'); } });
+add('crash-boot', '/crash-boot', { boot() { throw new Error('crash in boot'); } });
+
+// --- panel ---
+
+const links = ['/', '/a', '/b', '/c', '/d', '/item/1', '/item/2', '/item/AbC', '/item/aBc', '/shared/1', '/shared/2', '/multi/one', '/multi/two/2', '/lazy',
+	'/filters', '/slow1', '/slow2', '/slow3', '/slow-load', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/crash', '/crash-boot', '/nowhere', '/a/'];
+$('#links').innerHTML = links.map(url => `<a href="${url}">${url}</a>`).join(' ');
+
+document.addEventListener('click', e => {
+	let $a = e.target.closest('a');
+	if (!$a || e.ctrlKey || e.metaKey)
+		return;
+	e.preventDefault();
+	pageManager.navigate($a.pathname + $a.search + $a.hash);
+});
+
+let answer = null;
+function reply(value) {
+	$('#dialog').style.display = 'none';
+	answer?.(value);
+	answer = null;
+}
+
+// a path prefix, e.g. /item
+const matches = value => frame => frame.data.route.path.startsWith(value);
+
+const commands = {
+	navigate: value => pageManager.navigate(value),
+	replace: value => pageManager.replace(value),
+	show: value => pageManager.show(value),
+	hash: value => { location.hash = value; },
+	remove: value => pageManager.removeHistory(matches(value)),
+	removeAll: () => { let { frames } = readStack(); let last = frames.findIndex(f => f.current); return pageManager.removeHistory((f, i) => i != last); },
+	refresh: () => pageManager.refresh(),
+	back: () => pageManager.back({ fromBack: 'yes' }),
+	backNoCheck: () => pageManager.back({ fromBack: 'yes' }, false),
+	purge: () => pageManager.purgeCache(),
+	nativeLink: () => { let $a = document.createElement('a'); $a.href = '#section'; $a.addEventListener('click', e => e.stopPropagation()); document.body.append($a); $a.click(); $a.remove(); },
+	clear: () => { log.length = 0; events.length = 0; errors.length = 0; },
+	signIn: () => { settings.set('signedIn', true); $('[data-setting=signedIn]').checked = true; return pageManager.navigate('goal', { fallback: '/c' }); },
+	leave: () => reply(true),
+	stay: () => reply(false)
+};
+
+document.addEventListener('click', e => {
+	let command = e.target.dataset?.do;
+	if (command)
+		commands[command]($('#value').value);
+});
+
+// --- state, shown in the panel and read by the tests ---
+
+// printStack is the only view of the stack which page manager gives
+function readStack()
+{
+	let lines = [], error = null, original = console.log;
+	console.log = line => lines.push(line);
+	try { pageManager.printStack(); }
+	catch (e) { error = e.message; }
+	finally { console.log = original; }
+
+	return {
+		pointer: Number(/-?\d+/.exec(lines[0])[0]),
+		error,
+		frames: lines.slice(1).map(line => {
+			let [, current, uid, url, action] = /^(->)?\s*UID: (\S+) URL: (\S+) action: (\S+)/.exec(line);
+			return { current: !!current, uid, url, action };
+		})
+	};
+}
+
+function getState()
+{
+	let $pages = [...document.querySelectorAll('[data-page]')];
+	let $visible = $pages.filter($page => $page.style.display == 'block');
+	let domCounts = {};
+	$pages.forEach($page => domCounts[$page.dataset.page] = (domCounts[$page.dataset.page] || 0) + 1);
+	let stack = readStack();
+	let $page = $visible.find($page => $page.dataset.page != 'loading');
+	let params = $page?.querySelector('.params').textContent;
+
+	return {
+		url: location.pathname + location.search + location.hash,
+		visible: $visible.map($page => $page.dataset.page),
+		title: document.title,
+		stack: stack.frames.map(f => (f.current ? '>' : '') + f.url),
+		pointer: stack.pointer,
+		stackError: stack.error,
+		params: params ? JSON.parse(params) : null,
+		boot: $page?.querySelector('.boot').textContent ?? null,
+		dialog: $('#dialog').style.display == 'block' ? $('#dialog p').textContent : null,
+		scroll: Math.round(window.scrollY),
+		historyState: history.state,
+		log: [...log],
+		events: [...events],
+		errors: [...errors],
+		domCounts,
+		counts
+	};
+}
+
+window.fixture = { getState, pageManager };
+
+setInterval(() => {
+	let s = getState();
+	$('#state').textContent = [
+		`URL:            ${s.url}`,
+		`Visible pages:  ${s.visible.join(', ')}`,
+		`Title:          ${s.title}`,
+		`Stack:          ${s.stack.join('  ')}${s.stackError ? '  (broken: ' + s.stackError + ')' : ''}`,
+		`Stack pointer:  ${s.pointer}`,
+		`Params:         ${JSON.stringify(s.params)}`,
+		`Booted:         ${s.boot}`,
+		`history.state:  ${JSON.stringify(s.historyState)}`,
+		`Scroll:         ${s.scroll}`,
+		`Pages in DOM:   ${JSON.stringify(s.domCounts)}`,
+		`Markup loads:   ${JSON.stringify(s.counts.loadMarkup)}`,
+		`Class loads:    ${JSON.stringify(s.counts.loadPageClass)}`
+	].join('\n');
+	$('#log').textContent = s.log.join('\n');
+	$('#events').textContent = s.events.join('\n');
+	$('#errors').textContent = s.errors.join('\n');
+}, 100);
+
+// --- start ---
+
+await pageManager.init({
+	attachMarkup: $html => { counts.attachMarkup++; $('#pages').append($html); },
+	prepareMarkup: () => { counts.prepareMarkup++; },
+	pageInterrupt: async route => route.data.extra.auth && !settings.get('signedIn') ? { url: pageManager.getPath('sign-in') } : null,
+	beforeHide: message => new Promise(resolve => {
+		answer = resolve;
+		$('#dialog p').textContent = message;
+		$('#dialog').style.display = 'block';
+	})
+});
+await pageManager.ready();

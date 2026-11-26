@@ -9,7 +9,10 @@
   "type": "module",
   "scripts": {
     "build": "webpack --mode=development",
-    "tests": "node ./tests/tests.js"
+    "tests": "node ./tests/tests.js",
+    "test:browser": "node tests/browser/run.js",
+    "test:app": "node tests/browser/server.js",
+    "test:manual": "node tests/browser/write-manual.js"
   },
   "author": "Trullock",
   "license": "ISC",
@@ -21,7 +24,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@trullock/router": "^1.1.0"
+    "@trullock/router": "^2.0.0"
   },
   "devDependencies": {
     "@babel/core": "^7.20.2",
@@ -33,6 +36,7 @@
     "express": "^4.17.1",
     "file-loader": "^6.2.0",
     "html-webpack-plugin": "^5.3.1",
+    "playwright": "^1.65.1",
     "webpack": "^5.74.0",
     "webpack-cli": "^4.10.0"
   }

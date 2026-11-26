@@ -1,0 +1,56 @@
+<!doctype html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<link rel="icon" href="data:,">
+	<style>
+		body { margin: 0; font: 14px sans-serif; }
+		#pages { margin-right: 480px; padding: 20px; min-height: 3000px; }
+		#pages > div { border: 2px solid #888; padding: 16px; margin-bottom: 12px; }
+		#panel { position: fixed; top: 0; right: 0; bottom: 0; width: 460px; overflow: auto; background: #f2f2f2; padding: 10px; box-sizing: border-box; }
+		#panel a, #panel button { margin: 0 4px 4px 0; display: inline-block; }
+		#panel fieldset { margin: 0 0 8px; }
+		#panel pre { margin: 0; white-space: pre-wrap; font-size: 12px; }
+		#dialog { display: none; position: fixed; top: 30%; left: 10%; background: #fff; border: 3px solid #c00; padding: 20px; }
+	</style>
+	<script>
+		// before anything else, so that nothing is missed
+		window.errors = [];
+		window.addEventListener('error', e => errors.push(e.message));
+		window.addEventListener('unhandledrejection', e => errors.push('Unhandled rejection: ' + (e.reason && e.reason.message || e.reason)));
+	</script>
+	<script type="importmap">{ "imports": { "@trullock/page-manager": "/_page-manager/index.js", "@trullock/router": "/_router/index.js" } }</script>
+</head>
+<body>
+	<div id="pages"></div>
+	<div id="dialog"><p></p><button data-do="leave">Leave</button> <button data-do="stay">Stay</button></div>
+	<div id="panel">
+		<fieldset><legend>Links</legend><div id="links"></div></fieldset>
+		<fieldset><legend>Commands</legend>
+			<input id="value" size="34" placeholder="value"><br>
+			<button data-do="navigate">navigate(value)</button>
+			<button data-do="replace">replace(value)</button>
+			<button data-do="show">show(value)</button>
+			<button data-do="hash">location.hash = value</button>
+			<button data-do="remove">removeHistory(value)</button>
+			<button data-do="removeAll">removeHistory(all but current)</button><br>
+			<button data-do="refresh">refresh()</button>
+			<button data-do="back">back()</button>
+			<button data-do="backNoCheck">back(data, false)</button>
+			<button data-do="purge">purgeCache()</button>
+			<button data-do="nativeLink">plain #section link</button>
+			<button data-do="clear">Clear log</button>
+		</fieldset>
+		<fieldset><legend>Settings</legend>
+			<label><input type="checkbox" data-setting="signedIn"> signed in</label>
+			<label><input type="checkbox" data-setting="unsaved"> unsaved changes on "dirty" pages</label>
+			<label><input type="checkbox" data-setting="noCache"> prevent back/forward cache</label>
+		</fieldset>
+		<fieldset><legend>State</legend><pre id="state"></pre></fieldset>
+		<fieldset><legend>Log (page method calls)</legend><pre id="log"></pre></fieldset>
+		<fieldset><legend>url-changed events</legend><pre id="events"></pre></fieldset>
+		<fieldset><legend>Errors (uncaught)</legend><pre id="errors" style="color: #c00"></pre></fieldset>
+	</div>
+	<script type="module" src="/_app/app.js"></script>
+</body>
+</html>

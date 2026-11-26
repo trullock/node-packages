@@ -1,0 +1,154 @@
+import { area, scenario } from '../scenario.js';
+import * as s from '../steps.js';
+
+area('Basics', 'Loading the app, and navigating with links.');
+
+scenario({
+	id: 'N1', title: 'The first page is shown',
+	why: 'A fresh load boots then shows the page for the URL, hides the loading page, and starts a stack of one entry.',
+	steps: [
+		s.open('/a'),
+		s.expect({ url: '/a', page: 'a', title: 'Page a', stack: ['>/a'], calls: ['boot a', 'show a (load)'], events: ['/a'] })
+	]
+});
+
+scenario({
+	id: 'N2', title: 'The root page can be the first page',
+	why: 'The root URL is an ordinary route, but has no segments, which makes it a useful edge case.',
+	steps: [
+		s.open('/'),
+		s.expect({ url: '/', page: 'root', stack: ['>/'], events: ['/'] })
+	]
+});
+
+scenario({
+	id: 'N3', title: 'A link pushes a new page',
+	why: 'The most basic navigation. The old page is hidden, the new one booted and shown, an entry is added to history, and the app is told that the URL changed.',
+	steps: [
+		s.open('/a'),
+		s.clearLog(),
+		s.link('/b'),
+		s.expect({ url: '/b', page: 'b', title: 'Page b', stack: ['/a', '>/b'], callsAnyOrder: ['hide a', 'boot b', 'show b (push)'], events: ['/b'] })
+	]
+});
+
+scenario({
+	id: 'N4', title: 'A page is only booted once',
+	why: 'Pages are cached, so going to one again shows the existing page rather than making another.',
+	steps: [
+		s.open('/a'),
+		s.link('/b'),
+		s.clearLog(),
+		s.link('/a'),
+		s.expect({ url: '/a', page: 'a', stack: ['/a', '/b', '>/a'], calls: ['hide b', 'show a (push)'], dom: { a: 1, b: 1 } })
+	]
+});
+
+scenario({
+	id: 'N5', title: 'Navigating after going back discards the future',
+	why: 'As in any browser, going back and then following a link discards the entries which were ahead.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'),
+		s.back(),
+		s.link('/d'),
+		s.expect({ url: '/d', page: 'd', stack: ['/a', '/b', '>/d'] }),
+		s.forward(),
+		s.expect({ url: '/d', page: 'd', stack: ['/a', '/b', '>/d'] })
+	]
+});
+
+scenario({
+	id: 'N6', title: 'One page can have several routes',
+	why: '`namedRoutes` registers one page under several names and URLs.',
+	steps: [
+		s.open('/multi/one'),
+		s.expect({ url: '/multi/one', page: 'multi' }),
+		s.link('/multi/two/2'),
+		s.expect({ url: '/multi/two/2', page: 'multi', stack: ['/multi/one', '>/multi/two/2'], params: { id: '2' } })
+	]
+});
+
+scenario({
+	id: 'N7', title: 'Page classes can be loaded lazily',
+	why: '`loadPageClass` lets a page\'s code be fetched when it\'s first needed. It shouldn\'t be fetched before that.',
+	steps: [
+		s.open('/a'),
+		s.expect({ page: 'a', classes: { lazy: 0 } }),
+		s.link('/lazy'),
+		s.expect({ url: '/lazy', page: 'lazy', classes: { lazy: 1 } }),
+		s.link('/a'), s.link('/lazy'),
+		s.expect({ url: '/lazy', page: 'lazy', classes: { lazy: 1 } })
+	]
+});
+
+scenario({
+	id: 'N8', title: 'Scroll position starts at the top, and is restored by going back',
+	why: 'Page manager scrolls to the top for a new page, and gives a page the `scrollY` it was left at when it\'s returned to. The page itself does the scrolling, as the real apps\' pages do.',
+	steps: [
+		s.open('/a'),
+		s.scrollTo(500),
+		s.link('/b'),
+		s.expect({ url: '/b', page: 'b', scroll: 0 }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', scroll: 500 })
+	]
+});
+
+scenario({
+	id: 'N9', title: 'navigate() works as a link does',
+	why: 'Links call `navigate()`, but apps also call it directly, e.g. after saving a form.',
+	steps: [
+		s.open('/a'),
+		s.navigate('/b?x=1'),
+		s.expect({ url: '/b?x=1', page: 'b', stack: ['/a', '>/b?x=1'], params: { x: '1' }, events: ['/a', '/b?x=1'] })
+	]
+});
+
+scenario({
+	id: 'A1', title: 'An unknown URL shows the 404 page',
+	why: 'Following a link to a URL with no route should show the page named by `error404PageName`, leaving the requested URL in the address bar.',
+	now: 'Nothing. The page and address bar stay at `/a`, and the console shows "Cannot access \'url\' before initialization". The code which handles unknown URLs declares a variable called `url`, hiding the one it goes on to log.',
+	steps: [
+		s.open('/a'),
+		s.link('/nowhere'),
+		s.expect({ url: '/nowhere', page: 'error-404', stack: ['/a', '>/nowhere'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/nowhere'] })
+	]
+});
+
+scenario({
+	id: 'A1-load', title: 'Loading an unknown URL shows the 404 page',
+	why: 'The same as A1, for someone arriving by a bad link from elsewhere.',
+	now: 'The loading page stays up forever, for the same reason as A1.',
+	steps: [
+		s.open('/nowhere'),
+		s.expect({ url: '/nowhere', page: 'error-404', stack: ['>/nowhere'] }),
+		s.link('/a'),
+		s.expect({ url: '/a', page: 'a', stack: ['/nowhere', '>/a'] })
+	]
+});
+
+scenario({
+	id: 'A1-slash', title: 'A trailing slash is a different, unknown, URL',
+	why: 'Since router 2, `/a/` isn\'t `/a`. With no route of its own it should show the 404 page.',
+	now: 'Nothing happens, as in A1.',
+	steps: [
+		s.open('/b'),
+		s.link('/a/'),
+		s.expect({ url: '/a/', page: 'error-404', stack: ['/b', '>/a/'] })
+	]
+});
+
+scenario({
+	id: 'B8', title: 'Two unknown URLs in a row both show the 404 page',
+	why: 'Both use the same page, but they\'re different URLs, so the 404 page should be hidden and shown again, as it would be for any other pair of URLs.',
+	now: 'Nothing happens, as in A1. Once that\'s fixed, the second is expected to be treated as the same page, and get `update` instead.',
+	steps: [
+		s.open('/b'),
+		s.link('/nowhere'),
+		s.clearLog(),
+		s.link('/a/'),
+		s.expect({ url: '/a/', page: 'error-404', stack: ['/b', '/nowhere', '>/a/'], calls: ['hide error-404', 'show error-404 (push)'] })
+	]
+});

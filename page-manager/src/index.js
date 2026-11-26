@@ -683,13 +683,12 @@ function modifyHistory(statesToKeep)
 			for (var k = 0; k < statesToKeep.length; k++) {
 				let currentState = statesToKeep[k];
 
+				// frames restored after a page load have no page until they're next shown, so mustn't be relied on here.
+				// Browsers ignore the title argument anyway
 				if (k == 0)
-					window.history.replaceState({ uid: currentState.uid }, currentState.page.title, currentState.data.route.url);
+					window.history.replaceState({ uid: currentState.uid }, '', currentState.data.route.url);
 				else
-					window.history.pushState({ uid: currentState.uid }, currentState.page.title, currentState.data.route.url);
-				
-				// TODO: this doesnt seem to work when k=0
-				document.title = currentState.page.title;
+					window.history.pushState({ uid: currentState.uid }, '', currentState.data.route.url);
 
 				stack.push(currentState);
 
@@ -719,6 +718,8 @@ function modifyHistory(statesToKeep)
 				stackPointer = stack.length - 1;
 			}
 			
+			document.title = stack[stackPointer].page.title;
+
 			manuallyAdjustingHistory = false;
 
 			resolve();
