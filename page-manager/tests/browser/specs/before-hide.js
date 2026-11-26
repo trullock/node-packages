@@ -139,7 +139,6 @@ scenario({
 scenario({
 	id: 'A3-dirty', title: 'Forward from a replaced page with unsaved changes asks first',
 	why: 'As A3. Asking depends on knowing the direction, in order to undo it.',
-	now: 'It never asks. The address bar is left at `/c` with the dirty page visible, as it undoes a move back rather than forward.',
 	steps: [
 		s.open('/a'), s.link('/b'), s.link('/c'),
 		s.back(),

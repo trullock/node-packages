@@ -30,11 +30,11 @@ Tests marked **known to fail** are for defects which existed when they were writ
 
 - [Basics](#basics) (13, 4 known to fail)
 - [Back and forward](#back-and-forward) (4)
-- [Replacing](#replacing) (7, 2 known to fail)
+- [Replacing](#replacing) (8)
 - [Staying on the same page](#staying-on-the-same-page) (21)
 - [Reloading and page loads](#reloading-and-page-loads) (17)
 - [Pages which fail](#pages-which-fail) (23, 2 known to fail)
-- [Unsaved changes](#unsaved-changes) (23, 3 known to fail)
+- [Unsaved changes](#unsaved-changes) (23, 2 known to fail)
 - [Signing in](#signing-in) (12)
 - [Removing history](#removing-history) (13, 4 known to fail)
 - [Doing things in quick succession](#doing-things-in-quick-succession) (10, 8 known to fail)
@@ -459,8 +459,6 @@ Filtered lists keep their filters in the URL this way. It's the same page, so it
 
 ### A3: Forward after replacing an entry in the middle
 
-**Known to fail.**
-
 This is what happens when you go back to a filtered list, change its filter, then go forward again. Replacing mustn't affect the order of entries.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -488,11 +486,7 @@ This is what happens when you go back to a filtered list, change its filter, the
    - **Stack** is `/a  >/filters?show=all  /c` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Page c is shown, but the stack pointer moves to `/a`. Direction is worked out by comparing ids, and a replaced entry gets the highest id wherever it is, so Forward looks like Back.
-
 ### A3-first: Forward after replacing the first entry
-
-**Known to fail.**
 
 As A3, where there's nowhere further back for the pointer to go.
 
@@ -507,7 +501,41 @@ As A3, where there's nowhere further back for the pointer to go.
    - **Stack** is `/c  >/b` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** The pointer becomes -1, as there's nothing before the first entry.
+### R5: Jumping over replaced entries
+
+As A3, moving several entries at once, in both directions, past entries replaced at different times.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. Hold down the browser's **Back** button and choose the entry **2 places** back.
+6. In **Commands**, type `/item/1` into the box and click **replace(value)**.
+7. Press the browser's **Back** button.
+8. In **Commands**, type `/item/2` into the box and click **replace(value)**.
+9. **Check that:**
+   - the address bar shows `/item/2`
+   - **Visible pages** is only `item`, and that's the page you see
+   - **Stack** is `>/item/2  /item/1  /c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+10. Hold down the browser's **Forward** button and choose the entry **3 places** forward.
+11. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/item/2  /item/1  /c  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+12. Hold down the browser's **Back** button and choose the entry **2 places** back.
+13. **Check that:**
+   - the address bar shows `/item/1`
+   - **Visible pages** is only `item`, and that's the page you see
+   - **Stack** is `/item/2  >/item/1  /c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+14. Press the browser's **Forward** button.
+15. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/item/2  /item/1  >/c  /d` (`>` marks the current entry)
+   - **Errors** is empty
 
 ### R4: Replacing with the previous URL collapses the two entries
 
@@ -1981,8 +2009,6 @@ The browser has gone back several entries, so has to come forward by the same nu
 
 ### A3-dirty: Forward from a replaced page with unsaved changes asks first
 
-**Known to fail.**
-
 As A3. Asking depends on knowing the direction, in order to undo it.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -2004,8 +2030,6 @@ As A3. Asking depends on knowing the direction, in order to undo it.
    - **Stack** is `/a  /dirty  >/c` (`>` marks the current entry)
    - there is no red dialog
    - **Errors** is empty
-
-**What happened instead:** It never asks. The address bar is left at `/c` with the dirty page visible, as it undoes a move back rather than forward.
 
 ### U10: back() asks first
 

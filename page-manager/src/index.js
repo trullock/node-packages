@@ -671,8 +671,8 @@ export async function ready()
 			}
 		}
 
-		let previousUid = stack[stackPointer].uid;
-		let lastNavigationDirection = newUid > previousUid ? 'fwd' : 'back';
+		// by position, not uid: a replaced entry gets a new, highest, uid wherever it is
+		let lastNavigationDirection = newPointer > stackPointer ? 'fwd' : 'back';
 		let distance = Math.abs(newPointer - stackPointer);
 		
 		var interrupted = handleBeforeHidePart2();

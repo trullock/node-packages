@@ -33,7 +33,7 @@ hash, and entries from before an upgrade to this version.
    the displayed page differ from the address bar.)
 2. `stack[stackPointer].page` is the visible page; it is the one the next navigation will hide.
 3. Stack order matches browser order. **Uids are identities, not positions**: `replace` allocates a new
-   maximum uid wherever the frame is.
+   maximum uid wherever the frame is. So direction is worked out from positions.
 4. Only one transition runs at a time. Nothing enforces this.
 
 ## Startup
@@ -177,7 +177,7 @@ Both use the base page to restore `opts.scrollY` or scroll to `opts.route.params
 |---|---|---|---|
 | A1 | The 404 branch in `showPage` throws: an inner `let url` shadows the parameter, so logging it is a `ReferenceError` | Any unknown URL: navigating does nothing, a hard load stays on the loading page | Yes |
 | A2 | ~~Null-state lookup matches the current frame once it has been refreshed~~ **Fixed** by tagging loaded entries (see A11) | `/a`, `/b`, refresh, Back: URL `/a`, page `/b` | Yes |
-| A3 | `popstate` infers direction from uids | `/a`, `/b`, `/c`, Back, `replace('/b?f=1')`, Forward: shows `/c`, pointer at `/a`. With `beforeHide`, the page doesn't follow the URL and isn't asked | Yes |
+| A3 | ~~`popstate` infers direction from uids~~ **Fixed**: it compares positions in the stack | `/a`, `/b`, `/c`, Back, `replace('/b?f=1')`, Forward: showed `/c`, with the pointer at `/a`. With `beforeHide`, the page didn't follow the URL and wasn't asked | Yes |
 | A4 | Transitions overlap, and the pointer moves after async work | Two quick Backs: pointer -1, two pages visible. Two quick navigates: two pages visible. The same new link twice: two frames and two instances | Yes |
 | A5 | ~~History rewrite reads `page.title` from frames with no page~~ **Fixed** | `/a` to `/d`, refresh, `replace('/c')`: was an uncaught error, URL `/a`, page `/c`, history unusable | Yes |
 | A6 | A failed `show` with a `push` recovery leaves the failing entry | Back retries it and pushes the error page again, forever | Yes |

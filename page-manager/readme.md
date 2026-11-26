@@ -385,8 +385,7 @@ intercept, add an entry as `navigate()` would. As it's the same page, the page i
 Page Manager gives every history entry an id, stored in `history.state` under `uid`. Apps can use `history.state` for their own
 purposes, as long as they keep `uid`.
 
-There are currently defects in going forward after replacing an entry (A3), and pressing buttons in quick succession (A4). See
-[ARCHITECTURE.md](ARCHITECTURE.md).
+There is currently a defect in pressing buttons in quick succession (A4). See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Unsaved changes
 
@@ -424,8 +423,7 @@ To skip asking, such as having just saved, use `navigate(url, data, false)` or `
 
 `replace()`, `show()` and `refresh()` don't ask.
 
-There are currently defects in asking when jumping several entries (B1), after replacing an entry (A3), and after removing
-history (B2).
+There are currently defects in asking when jumping several entries (B1), and after removing history (B2).
 
 ## Signing in
 
@@ -748,6 +746,8 @@ This includes breaking changes, so is intended to be released as 2.0.0.
   stack in step (A2, A13)
 - Going back after signing in, when interrupted on a page load, goes back to the sign-in page's entry (A12)
 - A query parameter called `originalEvent` no longer breaks going back (part of A8)
+- Going forward after replacing an entry that isn't the last moves forward, rather than being treated as going back, and asks
+  first if the page has unsaved changes (A3)
 - The browser asks before leaving the app with unsaved changes (A15)
 
 ### Earlier versions

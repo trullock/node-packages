@@ -47,7 +47,6 @@ scenario({
 scenario({
 	id: 'A3', title: 'Forward after replacing an entry in the middle',
 	why: 'This is what happens when you go back to a filtered list, change its filter, then go forward again. Replacing mustn\'t affect the order of entries.',
-	now: 'Page c is shown, but the stack pointer moves to `/a`. Direction is worked out by comparing ids, and a replaced entry gets the highest id wherever it is, so Forward looks like Back.',
 	steps: [
 		s.open('/a'), s.link('/filters'), s.link('/c'),
 		s.back(),
@@ -64,13 +63,31 @@ scenario({
 scenario({
 	id: 'A3-first', title: 'Forward after replacing the first entry',
 	why: 'As A3, where there\'s nowhere further back for the pointer to go.',
-	now: 'The pointer becomes -1, as there\'s nothing before the first entry.',
 	steps: [
 		s.open('/a'), s.link('/b'),
 		s.back(),
 		s.replace('/c'),
 		s.forward(),
 		s.expect({ url: '/b', page: 'b', stack: ['/c', '>/b'] })
+	]
+});
+
+scenario({
+	id: 'R5', title: 'Jumping over replaced entries',
+	why: 'As A3, moving several entries at once, in both directions, past entries replaced at different times.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/d'),
+		s.jump(-2),
+		s.replace('/item/1'),
+		s.back(),
+		s.replace('/item/2'),
+		s.expect({ url: '/item/2', page: 'item', stack: ['>/item/2', '/item/1', '/c', '/d'] }),
+		s.jump(3),
+		s.expect({ url: '/d', page: 'd', stack: ['/item/2', '/item/1', '/c', '>/d'] }),
+		s.jump(-2),
+		s.expect({ url: '/item/1', page: 'item', stack: ['/item/2', '>/item/1', '/c', '/d'] }),
+		s.forward(),
+		s.expect({ url: '/c', page: 'c', stack: ['/item/2', '/item/1', '>/c', '/d'] })
 	]
 });
 
