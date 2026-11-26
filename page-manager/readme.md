@@ -339,6 +339,12 @@ the page shown.
 `replace()` with the URL of the entry before the current one collapses the two, rather than leaving two neighbouring entries for
 the same page.
 
+### Showing a page without navigating
+
+`show()`, and a `PageShowError` with no action, show a page in place of the current one, leaving the URL and history as they
+were. The history entry keeps its URL and data, so reloading, or going back to the entry later, shows the entry's own page
+again. Until then, the page shown is the one the next navigation hides, or updates if it goes to a URL for the same page.
+
 ### Going to the same page
 
 Going to another URL for the page which is showing updates it, rather than hiding and showing it. This is what happens when
@@ -476,8 +482,8 @@ class ViewThingPage {
 This works however the page was reached: by `navigate()`, `replace()`, `show()`, `refresh()`, back, forward or a page load. If
 pages keep redirecting, such as a page redirecting to itself, the error page is shown after 10 redirects.
 
-There are currently defects with `'push'`, which leaves the failing page in history, so Back returns to it and it redirects again
-(A6), and with no action, after which the new page isn't hidden by the next navigation (A7).
+There is currently a defect with `'push'`, which leaves the failing page in history, so Back returns to it and it redirects
+again (A6).
 
 ### The error page
 
@@ -692,6 +698,8 @@ This includes breaking changes, so is intended to be released as 2.0.0.
 - Removing history, or collapsing entries with `replace()`, after a reload no longer throws and breaks history (A5)
 - The loading page is no longer left up after an unexpected error (A14)
 - Going back through a page which failed, or navigating after a page failed to load, no longer throws (E7, E8)
+- Navigating after `show()`, or after a `PageShowError` with no action, hides the page which was shown, rather than leaving it
+  visible alongside the next (A7)
 
 ### Earlier versions
 

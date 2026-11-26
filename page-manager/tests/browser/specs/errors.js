@@ -98,12 +98,15 @@ scenario({
 scenario({
 	id: 'A7', title: 'Navigating on from a page redirected to with no action',
 	why: 'The page which is actually visible is the one to hide.',
-	now: 'Pages a and c are both visible. Page manager hides the failing page, which it thinks is still there.',
 	steps: [
 		s.open('/b'),
 		s.link('/fail-show'),
 		s.link('/c'),
-		s.expect({ url: '/c', page: 'c', stack: ['/b', '/fail-show', '>/c'] })
+		s.expect({ url: '/c', page: 'c', stack: ['/b', '/fail-show', '>/c'] }),
+		s.back(),
+		s.expect({ url: '/fail-show', page: 'a', stack: ['/b', '>/fail-show', '/c'] }),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', stack: ['>/b', '/fail-show', '/c'] })
 	]
 });
 

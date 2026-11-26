@@ -248,6 +248,7 @@ function completeLoad(data, page)
 	{
 		stack[stackPointer].page = page;
 		stack[stackPointer].data = data;
+		delete stack[stackPointer].shownPath;
 	}
 	// page replacement via address bar
 	else
@@ -303,7 +304,7 @@ async function showRoute(routeResult, url, data, event, progress)
 
 	// if we're staying on the same page, usually caused by a hash change. Not when redirected, as the page we'd be staying on
 	// is the one which failed, so isn't showing
-	if (currentState.data.route.path == routeResult.path && !event.redirects) {
+	if (shownPath(currentState) == routeResult.path && !event.redirects) {
 		progress.history = true;
 		handleHistoryAction(event, url, data, currentState.page);
 		const page = await getPage;
@@ -400,13 +401,28 @@ async function handleHistoryAction(event, url, data, page) {
 	else if(event.action == 'back')
 	{
 		stackPointer -= event.distance;
+		delete stack[stackPointer].shownPath;
 		emitUrlChanged(url);
 	}
 	else if (event.action == 'fwd')
 	{
 		stackPointer += event.distance;
+		delete stack[stackPointer].shownPath;
 		emitUrlChanged(url);
-	}	
+	}
+	// the entry keeps its url and data, so that returning to it shows its own page again, but the page now showing is
+	// another, which is the one to hide or update next
+	else if (event.action == 'show')
+	{
+		stack[stackPointer].page = page;
+		stack[stackPointer].shownPath = data.route.path;
+	}
+}
+
+// the path of the page showing for a stack entry, which differs from the entry's own after show()
+function shownPath(frame)
+{
+	return frame.shownPath ?? frame.data.route.path;
 }
 
 function doNavigate(url, data) {

@@ -31,9 +31,9 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Basics](#basics) (13, 4 known to fail)
 - [Back and forward](#back-and-forward) (4)
 - [Replacing](#replacing) (7, 2 known to fail)
-- [Staying on the same page](#staying-on-the-same-page) (10, 5 known to fail)
+- [Staying on the same page](#staying-on-the-same-page) (13, 4 known to fail)
 - [Reloading and page loads](#reloading-and-page-loads) (17, 5 known to fail)
-- [Pages which fail](#pages-which-fail) (23, 3 known to fail)
+- [Pages which fail](#pages-which-fail) (23, 2 known to fail)
 - [Unsaved changes](#unsaved-changes) (19, 4 known to fail)
 - [Signing in](#signing-in) (9, 1 known to fail)
 - [Removing history](#removing-history) (13, 4 known to fail)
@@ -750,8 +750,6 @@ The address bar and history stay as they were.
 
 ### A7-show: Navigating away from a page shown by show()
 
-**Known to fail.**
-
 The page which is actually visible is the one to hide.
 
 1. Open a **new tab** (so that it has no history) and go to `/b`.
@@ -763,7 +761,61 @@ The page which is actually visible is the one to hide.
    - **Stack** is `/b  >/c` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Pages a and c are both visible. Page manager hides b, which it thinks is still there.
+### S6: Going to the entry's own URL after show()
+
+The URL is the same as the entry's, but the page showing is another, so it's a change of page, rather than an update.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Commands**, type `/a` into the box and click **show(value)**.
+3. Click **Clear log**.
+4. In **Links**, click `/b`.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/b  >/b` (`>` marks the current entry)
+   - **Log** is `hide a`, `show b (push)`
+   - **Errors** is empty
+
+### S7: Going back to an entry after show() shows its own page
+
+show() doesn't change the entry's URL or data, so returning to it shows the page for its URL.
+
+1. Open a **new tab** (so that it has no history) and go to `/c`.
+2. In **Links**, click `/b`.
+3. In **Commands**, type `/a` into the box and click **show(value)**.
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `>/c  /b` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Forward** button.
+7. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/c  >/b` (`>` marks the current entry)
+   - **Errors** is empty
+8. In **Links**, click `/d`.
+9. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/c  /b  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### S8: show() of a page with the same path updates it
+
+It's the page already showing.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Click **Clear log**.
+3. In **Commands**, type `/a?x=1` into the box and click **show(value)**.
+4. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a` (`>` marks the current entry)
+   - **Params** includes `x: "1"`
+   - **Log** is `update a (show)`
+   - **Errors** is empty
 
 ## Reloading and page loads
 
@@ -1318,8 +1370,6 @@ The URL of the failing page stays in the address bar, as with `show()`.
 
 ### A7: Navigating on from a page redirected to with no action
 
-**Known to fail.**
-
 The page which is actually visible is the one to hide.
 
 1. Open a **new tab** (so that it has no history) and go to `/b`.
@@ -1330,8 +1380,18 @@ The page which is actually visible is the one to hide.
    - **Visible pages** is only `c`, and that's the page you see
    - **Stack** is `/b  /fail-show  >/c` (`>` marks the current entry)
    - **Errors** is empty
-
-**What happened instead:** Pages a and c are both visible. Page manager hides the failing page, which it thinks is still there.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/fail-show`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/b  >/fail-show  /c` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /fail-show  /c` (`>` marks the current entry)
+   - **Errors** is empty
 
 ### B10: replace() to a page which redirects
 

@@ -73,7 +73,7 @@ They are separate so that an app can show the loader while, for example, auth in
 | `push` | `navigate()` | `pushState`, truncate future, append frame |
 | `replace` | `replace()` | `replaceState` and new frame; or collapse, below |
 | `back` / `fwd` | `popstate` | Move pointer by `event.distance` |
-| `show` | `show()`, `PageShowError` without an action | None |
+| `show` | `show()`, `PageShowError` without an action | Records the shown page as the frame's `page`, and its path as `shownPath`, keeping the frame's url and data |
 | (missing) | `refresh()`, which passes a string instead of an event object | None; see defects |
 
 **Collapse:** replacing with the *previous* frame's URL would leave duplicate neighbours, so it instead
@@ -175,7 +175,7 @@ Both use the base page to restore `opts.scrollY` or scroll to `opts.route.params
 | A4 | Transitions overlap, and the pointer moves after async work | Two quick Backs: pointer -1, two pages visible. Two quick navigates: two pages visible. The same new link twice: two frames and two instances | Yes |
 | A5 | ~~History rewrite reads `page.title` from frames with no page~~ **Fixed** | `/a` to `/d`, refresh, `replace('/c')`: was an uncaught error, URL `/a`, page `/c`, history unusable | Yes |
 | A6 | A failed `show` with a `push` recovery leaves the failing entry | Back retries it and pushes the error page again, forever | Yes |
-| A7 | The `show` action doesn't update the frame's page | `PageShowError` without an action, or `show()`, then `navigate`: two pages visible | Yes |
+| A7 | ~~The `show` action doesn't update the frame's page~~ **Fixed**: the frame records the page shown and its path (`shownPath`), used by the same-page check, and cleared on returning to the frame | `PageShowError` without an action, or `show()`, then `navigate`: two pages were visible | Yes |
 | A8 | Params are copied over internal data | `?event=x`: `originalEvent` is never set, and a later Back throws. `?originalEvent=x` replaces it | Yes |
 | A9 | `refresh()` passes `'replace'` rather than an event | `data.event` becomes a string, so `event.action` is undefined in the page's `update` | Yes |
 | A10 | `expandOnlyHash` drops the new hash | `navigate('#y')` on `/a#x` goes to `/a` | Yes |

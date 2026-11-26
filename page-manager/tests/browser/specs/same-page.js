@@ -117,11 +117,48 @@ scenario({
 scenario({
 	id: 'A7-show', title: 'Navigating away from a page shown by show()',
 	why: 'The page which is actually visible is the one to hide.',
-	now: 'Pages a and c are both visible. Page manager hides b, which it thinks is still there.',
 	steps: [
 		s.open('/b'),
 		s.show('/a'),
 		s.link('/c'),
 		s.expect({ url: '/c', page: 'c', stack: ['/b', '>/c'] })
+	]
+});
+
+scenario({
+	id: 'S6', title: 'Going to the entry\'s own URL after show()',
+	why: 'The URL is the same as the entry\'s, but the page showing is another, so it\'s a change of page, rather than an update.',
+	steps: [
+		s.open('/b'),
+		s.show('/a'),
+		s.clearLog(),
+		s.link('/b'),
+		s.expect({ url: '/b', page: 'b', stack: ['/b', '>/b'], calls: ['hide a', 'show b (push)'] })
+	]
+});
+
+scenario({
+	id: 'S7', title: 'Going back to an entry after show() shows its own page',
+	why: 'show() doesn\'t change the entry\'s URL or data, so returning to it shows the page for its URL.',
+	steps: [
+		s.open('/c'), s.link('/b'),
+		s.show('/a'),
+		s.back(),
+		s.expect({ url: '/c', page: 'c', stack: ['>/c', '/b'] }),
+		s.forward(),
+		s.expect({ url: '/b', page: 'b', stack: ['/c', '>/b'] }),
+		s.link('/d'),
+		s.expect({ url: '/d', page: 'd', stack: ['/c', '/b', '>/d'] })
+	]
+});
+
+scenario({
+	id: 'S8', title: 'show() of a page with the same path updates it',
+	why: 'It\'s the page already showing.',
+	steps: [
+		s.open('/a'),
+		s.clearLog(),
+		s.show('/a?x=1'),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a'], calls: ['update a (show)'], params: { x: '1' } })
 	]
 });
