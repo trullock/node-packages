@@ -22,8 +22,10 @@ The browser won't let us enumerate or edit its session history, so we keep a sha
 | `manuallyAdjustingHistory` | `false`, or a callback which consumes popstates during a history rewrite |
 | `handlingBeforeHide` | `false`, `'ignore'`, `'step1'` or `'step2'` |
 
-`uid` links a frame to its browser entry through `history.state.uid`. An entry created by a hard load has
-**null** state, so its frame must be inferred.
+`uid` links a frame to its browser entry through `history.state.uid`. Entries made by `pushState` get one then. An entry
+made by a page load starts with **null** state, and is given its frame's uid by `completeLoad` (`tagEntry`, a
+`replaceState`). So the only entries with null state are new ones the browser has just made itself, such as by changing the
+hash, and entries from before an upgrade to this version.
 
 ### Invariants
 
@@ -95,8 +97,9 @@ is why a `PageShowError` redirect usually specifies `replace`.
 
 ## Back and forward
 
-`popstate` finds the frame by `e.state.uid`, or for null state walks back from `stackPointer` to a frame
-whose `originalEvent` is `load`. It derives direction and distance, then offers the event to:
+`popstate` with null state, other than while rewriting history, is a new entry the browser made, such as by setting
+`location.hash`. It's shown as a `push` with `browser: true`, which tags the entry rather than pushing another. Otherwise
+`popstate` finds the frame by `e.state.uid`, derives direction and distance, then offers the event to:
 
 1. `handleBeforeHidePart2`: we just undid a navigation; ask the user, then redo it if confirmed.
 2. `handleBeforeHidePart1`: the page objects; undo the browser's move so the URL stays correct meanwhile.
@@ -115,7 +118,8 @@ one frame survives, the leftover entry becomes a default-page frame ahead of the
 ## Hard loads and bfcache
 
 `beforeunload` stores the stack in `sessionStorage` **without page instances**. `loadStack` restores it and
-aligns the pointer with `history.state.uid`; with null state after bfcache it guesses pointer + 1.
+aligns the pointer with `history.state.uid`. With null state, which since entries are tagged only happens for entries from
+before an upgrade, it guesses pointer + 1 after bfcache.
 A restored frame has no `page` until it is next shown, except when bfcache kept the old instances.
 
 ## Use in practice
@@ -169,19 +173,19 @@ Both use the base page to restore `opts.scrollY` or scroll to `opts.route.params
 | # | Defect | Trigger and result | Reproduced |
 |---|---|---|---|
 | A1 | The 404 branch in `showPage` throws: an inner `let url` shadows the parameter, so logging it is a `ReferenceError` | Any unknown URL: navigating does nothing, a hard load stays on the loading page | Yes |
-| A2 | Null-state lookup matches the current frame once it has been refreshed | `/a`, `/b`, refresh, Back: URL `/a`, page `/b` | Yes |
+| A2 | ~~Null-state lookup matches the current frame once it has been refreshed~~ **Fixed** by tagging loaded entries (see A11) | `/a`, `/b`, refresh, Back: URL `/a`, page `/b` | Yes |
 | A3 | `popstate` infers direction from uids | `/a`, `/b`, `/c`, Back, `replace('/b?f=1')`, Forward: shows `/c`, pointer at `/a`. With `beforeHide`, the page doesn't follow the URL and isn't asked | Yes |
 | A4 | Transitions overlap, and the pointer moves after async work | Two quick Backs: pointer -1, two pages visible. Two quick navigates: two pages visible. The same new link twice: two frames and two instances | Yes |
 | A5 | ~~History rewrite reads `page.title` from frames with no page~~ **Fixed** | `/a` to `/d`, refresh, `replace('/c')`: was an uncaught error, URL `/a`, page `/c`, history unusable | Yes |
 | A6 | A failed `show` with a `push` recovery leaves the failing entry | Back retries it and pushes the error page again, forever | Yes |
 | A7 | ~~The `show` action doesn't update the frame's page~~ **Fixed**: the frame records the page shown and its path (`shownPath`), used by the same-page check, and cleared on returning to the frame | `PageShowError` without an action, or `show()`, then `navigate`: two pages were visible | Yes |
-| A8 | Params are copied over internal data | `?event=x`: `originalEvent` is never set, and a later Back throws. `?originalEvent=x` replaces it | Yes |
+| A8 | Params are copied over internal data | `?event=x`: `originalEvent` is never set, and a later Back throws. `?originalEvent=x` replaces it, which no longer matters, as frames aren't found by their event since A11 | Yes |
 | A9 | ~~`refresh()` passes `'replace'` rather than an event~~ **Fixed**: it passes `{ action: 'replace', refresh: true }`, and `handleHistoryAction` leaves history alone for a refresh | `data.event` was a string, so `event.action` was undefined in the page's `update` | Yes |
 | A10 | ~~`expandOnlyHash` drops the new hash~~ **Fixed** | `navigate('#y')` on `/a#x` went to `/a` | Yes |
-| A11 | Hash changes by the browser (`location.hash`, or an unhandled link) create an entry with null state, taken for a load | From `/b`: URL `/b#q`, page `/a` | Yes |
-| A12 | Goal data carries its old event, so its frame looks like a load | Interrupted hard load, sign in, `goal`, Back: pointer and page stay on the secure page | Yes |
-| A13 | An address bar load is assumed to truncate the future, though it may be a Back/Forward across documents | Without the back/forward cache: `/a`, `/b`, hard load `/c`, `/d`, then Back and Forward through all: frame `/d` is lost, and reaching it throws (compounded by A2). Works when pages are restored from the cache | Yes |
-| A13-typed | With null state, a page restored by the back/forward cache is assumed to be at pointer + 1, and one loaded afresh to be new | Typed `/a`, `/b`, `/c`, then Back: pointer beyond the end, or an entry added | Yes |
+| A11 | ~~Hash changes by the browser create an entry with null state, taken for a load~~ **Fixed**: loaded entries are given uids, so a null-state `popstate` is a new entry, shown as a `push` | From `/b`, `location.hash = 'q'`: URL `/b#q`, page `/a` | Yes |
+| A12 | ~~Goal data carries its old event, so its frame looks like a load~~ **Fixed** by tagging loaded entries (see A11), as frames are no longer found by their event | Interrupted hard load, sign in, `goal`, Back: pointer and page stayed on the secure page | Yes |
+| A13 | ~~Back and forward across page loads lose entries~~ **Fixed** by tagging loaded entries (see A11) | Without the back/forward cache: `/a`, `/b`, hard load `/c`, `/d`, then Back and Forward through all: frame `/d` was lost, and reaching it threw | Yes |
+| A13-typed | ~~With null state, a page restored by the back/forward cache is assumed to be at pointer + 1, and one loaded afresh to be new~~ **Fixed** by tagging loaded entries (see A11) | Typed `/a`, `/b`, `/c`, then Back: pointer was beyond the end, or an entry added | Yes |
 | A14 | ~~Failed `show` skips `hideLoading`~~ **Fixed**: the page named by `errorPageName` is shown instead, or nothing if there isn't one | Any error other than a handled `PageShowError`: the loading page stayed up | Yes |
 | A15 | Unload prompt calls `preventDefault` after `await` | Leaving the site with unsaved changes: no prompt | Yes |
 

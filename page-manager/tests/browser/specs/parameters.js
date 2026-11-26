@@ -57,7 +57,6 @@ scenario({
 scenario({
 	id: 'A8-original', title: 'A parameter called originalEvent, on the first page',
 	why: 'As A8. Page manager uses its own original event to recognise the first entry.',
-	now: 'The second time you go back, there\'s an uncaught error, and page b stays. The parameter replaced the original event the first time.',
 	steps: [
 		s.open('/a?originalEvent=x'),
 		s.link('/b'),

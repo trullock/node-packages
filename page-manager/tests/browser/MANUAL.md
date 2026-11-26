@@ -31,15 +31,15 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Basics](#basics) (13, 4 known to fail)
 - [Back and forward](#back-and-forward) (4)
 - [Replacing](#replacing) (7, 2 known to fail)
-- [Staying on the same page](#staying-on-the-same-page) (17, 2 known to fail)
-- [Reloading and page loads](#reloading-and-page-loads) (17, 5 known to fail)
+- [Staying on the same page](#staying-on-the-same-page) (21)
+- [Reloading and page loads](#reloading-and-page-loads) (17)
 - [Pages which fail](#pages-which-fail) (23, 2 known to fail)
 - [Unsaved changes](#unsaved-changes) (19, 4 known to fail)
-- [Signing in](#signing-in) (9, 1 known to fail)
+- [Signing in](#signing-in) (9)
 - [Removing history](#removing-history) (13, 4 known to fail)
 - [Doing things in quick succession](#doing-things-in-quick-succession) (10, 8 known to fail)
 - [Caching](#caching) (7, 3 known to fail)
-- [Parameters](#parameters) (8, 3 known to fail)
+- [Parameters](#parameters) (8, 2 known to fail)
 
 ## Basics
 
@@ -682,8 +682,6 @@ The path is the same, so the page is updated.
 
 ### A11: The browser changing the hash itself
 
-**Known to fail.**
-
 Setting `location.hash` adds an entry which page manager didn't make. It should be recognised, and the page stay as it is.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -707,11 +705,7 @@ Setting `location.hash` adds an entry which page manager didn't make. It should 
    - **Stack** is `>/a  /b  /b#one` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Page a is shown, with `/b#one` in the address bar. The new entry has no id, which is taken to mean the first page that was loaded.
-
 ### A11-link: A hash link which the app doesn't handle
-
-**Known to fail.**
 
 As A11, by an ordinary `<a href="#section">` which nothing intercepts.
 
@@ -724,7 +718,99 @@ As A11, by an ordinary `<a href="#section">` which nothing intercepts.
    - **Stack** is `/a  /b  >/b#section` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Page a is shown, with `/b#section` in the address bar, as in A11.
+### S13: The browser changing the hash on the first page
+
+As A11. The first entry was made by the browser too, so both entries started without ids.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `one` into the box and click **location.hash = value**.
+3. **Check that:**
+   - the address bar shows `/a#one`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a  >/a#one` (`>` marks the current entry)
+   - **Params** includes `hash: "one"`
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /a#one` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Forward** button.
+7. **Check that:**
+   - the address bar shows `/a#one`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a  >/a#one` (`>` marks the current entry)
+   - **Params** includes `hash: "one"`
+   - **Errors** is empty
+
+### S14: The browser changing the hash after going back
+
+As any new entry, it discards the entries which were ahead.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Press the browser's **Back** button.
+5. In **Commands**, type `one` into the box and click **location.hash = value**.
+6. **Check that:**
+   - the address bar shows `/b#one`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /b  >/b#one` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Forward** button.
+8. **Check that:**
+   - the address bar shows `/b#one`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /b  >/b#one` (`>` marks the current entry)
+   - **Errors** is empty
+
+### S15: Reloading an entry made by the browser changing the hash
+
+It should be remembered like any other.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Commands**, type `one` into the box and click **location.hash = value**.
+4. Press the browser's **Reload** button (F5).
+5. **Check that:**
+   - the address bar shows `/b#one`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /b  >/b#one` (`>` marks the current entry)
+   - **Params** includes `hash: "one"`
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /b#one` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /b#one` (`>` marks the current entry)
+   - **Errors** is empty
+
+### S16: The browser changing the hash twice
+
+Each is a separate entry.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `one` into the box and click **location.hash = value**.
+3. In **Commands**, type `two` into the box and click **location.hash = value**.
+4. **Check that:**
+   - the address bar shows `/a#two`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a  /a#one  >/a#two` (`>` marks the current entry)
+   - **Params** includes `hash: "two"`
+   - **Errors** is empty
+5. Hold down the browser's **Back** button and choose the entry **2 places** back.
+6. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /a#one  /a#two` (`>` marks the current entry)
+   - **Errors** is empty
 
 ### A9: refresh() updates the current page
 
@@ -928,8 +1014,6 @@ The entry ahead was made before the reload, so its page has to be made again.
 
 ### A2: Back after a reload
 
-**Known to fail.**
-
 A very common thing to do. The entry behind is the first one, made by the browser.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -948,8 +1032,6 @@ A very common thing to do. The entry behind is the first one, made by the browse
    - **Stack** is `/a  >/b` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** The address bar changes to `/a`, but page b stays. An entry with no id is taken to be the nearest one that was loaded, and since the reload that's b itself.
-
 ### L3: Back after a reload, to an entry other than the first
 
 As A2, but the entry behind was made by page manager, so has an id.
@@ -967,8 +1049,6 @@ As A2, but the entry behind was made by page manager, so has an id.
 
 ### A2-jump: Jumping back to the first entry after a reload
 
-**Known to fail.**
-
 As A2, over more than one entry.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -981,8 +1061,6 @@ As A2, over more than one entry.
    - **Visible pages** is only `a`, and that's the page you see
    - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
    - **Errors** is empty
-
-**What happened instead:** The address bar changes to `/a`, but page c stays.
 
 ### L4: Reloading the first page
 
@@ -1126,8 +1204,6 @@ Every entry should be reachable in both directions, however it was made.
 
 ### A13: Back then forward through everything, across a typed URL, without the back/forward cache
 
-**Known to fail.**
-
 Every entry should be reachable in both directions, however it was made. As L11, where the browser loads each page afresh when you return to it. Some browsers always do, and all do sometimes.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -1172,11 +1248,7 @@ Every entry should be reachable in both directions, however it was made. As L11,
    - **Stack** is `/a  /b  /c  >/d` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Going back to `/a` leaves page b visible. After that the `/d` entry is lost, and going forward to it causes an uncaught error.
-
 ### A13-typed: Back and forward between typed URLs
-
-**Known to fail.**
 
 None of these entries were made by page manager, so none has an id to find it by.
 
@@ -1213,11 +1285,7 @@ None of these entries were made by page manager, so none has an id to find it by
    - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Going back to `/b` shows the right page, but the stack pointer goes up instead, beyond the end of the stack. With no id to go by, a page restored by the browser is assumed to be one further on.
-
 ### A13-typed-fresh: Back and forward between typed URLs, without the back/forward cache
-
-**Known to fail.**
 
 None of these entries were made by page manager, so none has an id to find it by.
 
@@ -1254,8 +1322,6 @@ None of these entries were made by page manager, so none has an id to find it by
    - **Visible pages** is only `c`, and that's the page you see
    - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
    - **Errors** is empty
-
-**What happened instead:** Going back to `/b` shows the right page, but adds it to the end of the stack, as if its address had been typed. With no id to go by, it can't tell the difference.
 
 ### L8: Typing a URL after going back discards the future
 
@@ -2183,8 +2249,6 @@ The requested URL stays in the address bar, but the sign-in page is what's in th
 
 ### A12: Back after being interrupted on a page load and signing in
 
-**Known to fail.**
-
 It should go back to the entry for the sign-in page, even though both have the same URL.
 
 1. Open a **new tab** (so that it has no history) and go to `/secure`.
@@ -2195,8 +2259,6 @@ It should go back to the entry for the sign-in page, even though both have the s
    - **Visible pages** is only `sign-in`, and that's the page you see
    - **Stack** is `>/sign-in  /secure` (`>` marks the current entry)
    - **Errors** is empty
-
-**What happened instead:** The stack pointer and secure page stay as they are. The goal's data says it was a page load, so its entry is mistaken for the first one.
 
 ### G6: Being interrupted by going back
 
@@ -2957,8 +3019,6 @@ Any link could have this in its query. Page manager's own event shouldn't be aff
 
 ### A8-original: A parameter called originalEvent, on the first page
 
-**Known to fail.**
-
 As A8. Page manager uses its own original event to recognise the first entry.
 
 1. Open a **new tab** (so that it has no history) and go to `/a?originalEvent=x`.
@@ -2971,8 +3031,6 @@ As A8. Page manager uses its own original event to recognise the first entry.
    - **Visible pages** is only `a`, and that's the page you see
    - **Stack** is `>/a?originalEvent=x  /b` (`>` marks the current entry)
    - **Errors** is empty
-
-**What happened instead:** The second time you go back, there's an uncaught error, and page b stays. The parameter replaced the original event the first time.
 
 ### A8-scroll: A parameter called scrollY
 

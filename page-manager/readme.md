@@ -366,9 +366,14 @@ back/forward cache.
 
 This relies on session storage. Without it, history works only until the page is next loaded.
 
-There are currently defects in going back to the first entry after a reload (A2), going forward after replacing an entry (A3),
-pressing buttons in quick succession (A4), hash changes made by the browser itself (A11), and going back and forward across page
-loads (A13). See [ARCHITECTURE.md](ARCHITECTURE.md).
+**Hash changes made by the browser**, such as by setting `location.hash` or following a `#fragment` link the app doesn't
+intercept, add an entry as `navigate()` would. As it's the same page, the page is updated, with the `push` action.
+
+Page Manager gives every history entry an id, stored in `history.state` under `uid`. Apps can use `history.state` for their own
+purposes, as long as they keep `uid`.
+
+There are currently defects in going forward after replacing an entry (A3), and pressing buttons in quick succession (A4). See
+[ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Unsaved changes
 
@@ -442,8 +447,6 @@ pageManager.navigate('goal', { fallback: '/account' });
 
 This goes to the goal, with the data it was requested with. If there isn't one, such as when someone went to sign in of their
 own accord, it goes to `fallback`, or the default page. A goal is only used once.
-
-There is currently a defect in going back after signing in, when interrupted on a page load (A12).
 
 ## Errors
 
@@ -695,6 +698,13 @@ This includes breaking changes, so is intended to be released as 2.0.0.
 - **`refresh()` gives the `replace` action.** Previously `opts.event.action` was `undefined` after a refresh. Pages which do
   something different for `replace`, such as skipping work, now do so on refresh as well. `refresh()` also now returns a promise
   of the page shown.
+- **Hash changes made by the browser update the page.** Setting `location.hash`, or a `#fragment` link the app doesn't
+  intercept, now adds an entry, and updates the page with the `push` action, firing `page-manager.url-changed`. Previously it
+  showed the first page that was loaded.
+- **`history.state` is used for every entry.** Page Manager now stores its id in the entries made by page loads too, keeping
+  anything else in `history.state`.
+- **Upgrading mid-session.** Entries made by page loads before the upgrade have no id. Going back to one in a tab which was open
+  during the upgrade is treated as a new entry.
 - **Redirect loops.** A page which keeps redirecting now shows the error page after 10 redirects, rather than looping forever.
 
 **Fixed**
@@ -707,6 +717,11 @@ This includes breaking changes, so is intended to be released as 2.0.0.
 - Navigating to just a hash, such as `navigate('#notes')`, when the URL already has one, goes to the URL with the new hash,
   rather than dropping both (A10)
 - `refresh()` gives pages a proper event, and doesn't change history, even when the entry before has the same URL (A9)
+- Hash changes made by the browser no longer show the wrong page (A11)
+- Going back to the first entry after a reload, or across pages loaded by typing an address, shows the right page, with the
+  stack in step (A2, A13)
+- Going back after signing in, when interrupted on a page load, goes back to the sign-in page's entry (A12)
+- A query parameter called `originalEvent` no longer breaks going back (part of A8)
 
 ### Earlier versions
 

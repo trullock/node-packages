@@ -77,7 +77,6 @@ scenario({
 scenario({
 	id: 'A11', title: 'The browser changing the hash itself',
 	why: 'Setting `location.hash` adds an entry which page manager didn\'t make. It should be recognised, and the page stay as it is.',
-	now: 'Page a is shown, with `/b#one` in the address bar. The new entry has no id, which is taken to mean the first page that was loaded.',
 	steps: [
 		s.open('/a'), s.link('/b'),
 		s.setHash('one'),
@@ -92,11 +91,65 @@ scenario({
 scenario({
 	id: 'A11-link', title: 'A hash link which the app doesn\'t handle',
 	why: 'As A11, by an ordinary `<a href="#section">` which nothing intercepts.',
-	now: 'Page a is shown, with `/b#section` in the address bar, as in A11.',
 	steps: [
 		s.open('/a'), s.link('/b'),
 		s.plainHashLink(),
 		s.expect({ url: '/b#section', page: 'b', stack: ['/a', '/b', '>/b#section'] })
+	]
+});
+
+scenario({
+	id: 'S13', title: 'The browser changing the hash on the first page',
+	why: 'As A11. The first entry was made by the browser too, so both entries started without ids.',
+	steps: [
+		s.open('/a'),
+		s.setHash('one'),
+		s.expect({ url: '/a#one', page: 'a', stack: ['/a', '>/a#one'], params: { hash: 'one' } }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/a#one'] }),
+		s.forward(),
+		s.expect({ url: '/a#one', page: 'a', stack: ['/a', '>/a#one'], params: { hash: 'one' } })
+	]
+});
+
+scenario({
+	id: 'S14', title: 'The browser changing the hash after going back',
+	why: 'As any new entry, it discards the entries which were ahead.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'),
+		s.back(),
+		s.setHash('one'),
+		s.expect({ url: '/b#one', page: 'b', stack: ['/a', '/b', '>/b#one'] }),
+		s.forward(),
+		s.expect({ url: '/b#one', page: 'b', stack: ['/a', '/b', '>/b#one'] })
+	]
+});
+
+scenario({
+	id: 'S15', title: 'Reloading an entry made by the browser changing the hash',
+	why: 'It should be remembered like any other.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.setHash('one'),
+		s.reload(),
+		s.expect({ url: '/b#one', page: 'b', stack: ['/a', '/b', '>/b#one'], params: { hash: 'one' } }),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b', '/b#one'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/b', '/b#one'] })
+	]
+});
+
+scenario({
+	id: 'S16', title: 'The browser changing the hash twice',
+	why: 'Each is a separate entry.',
+	steps: [
+		s.open('/a'),
+		s.setHash('one'),
+		s.setHash('two'),
+		s.expect({ url: '/a#two', page: 'a', stack: ['/a', '/a#one', '>/a#two'], params: { hash: 'two' } }),
+		s.jump(-2),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/a#one', '/a#two'] })
 	]
 });
 

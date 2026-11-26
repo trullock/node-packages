@@ -65,7 +65,6 @@ scenario({
 scenario({
 	id: 'A12', title: 'Back after being interrupted on a page load and signing in',
 	why: 'It should go back to the entry for the sign-in page, even though both have the same URL.',
-	now: 'The stack pointer and secure page stay as they are. The goal\'s data says it was a page load, so its entry is mistaken for the first one.',
 	steps: [
 		s.open('/secure'),
 		s.signIn(),

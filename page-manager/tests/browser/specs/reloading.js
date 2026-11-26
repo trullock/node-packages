@@ -29,7 +29,6 @@ scenario({
 scenario({
 	id: 'A2', title: 'Back after a reload',
 	why: 'A very common thing to do. The entry behind is the first one, made by the browser.',
-	now: 'The address bar changes to `/a`, but page b stays. An entry with no id is taken to be the nearest one that was loaded, and since the reload that\'s b itself.',
 	steps: [
 		s.open('/a'), s.link('/b'),
 		s.reload(),
@@ -54,7 +53,6 @@ scenario({
 scenario({
 	id: 'A2-jump', title: 'Jumping back to the first entry after a reload',
 	why: 'As A2, over more than one entry.',
-	now: 'The address bar changes to `/a`, but page c stays.',
 	steps: [
 		s.open('/a'), s.link('/b'), s.link('/c'),
 		s.reload(),
@@ -151,7 +149,6 @@ scenario({
 scenario({
 	id: 'A13', title: 'Back then forward through everything, across a typed URL, without the back/forward cache',
 	why: 'Every entry should be reachable in both directions, however it was made. As L11, where the browser loads each page afresh when you return to it. Some browsers always do, and all do sometimes.',
-	now: 'Going back to `/a` leaves page b visible. After that the `/d` entry is lost, and going forward to it causes an uncaught error.',
 	steps: [
 		s.open('/a'),
 		s.setting('noCache', true),
@@ -176,7 +173,6 @@ scenario({
 scenario({
 	id: 'A13-typed', title: 'Back and forward between typed URLs',
 	why: 'None of these entries were made by page manager, so none has an id to find it by.',
-	now: 'Going back to `/b` shows the right page, but the stack pointer goes up instead, beyond the end of the stack. With no id to go by, a page restored by the browser is assumed to be one further on.',
 	steps: [
 		s.open('/a'),
 		s.typeUrl('/b'),
@@ -196,7 +192,6 @@ scenario({
 scenario({
 	id: 'A13-typed-fresh', title: 'Back and forward between typed URLs, without the back/forward cache',
 	why: 'None of these entries were made by page manager, so none has an id to find it by.',
-	now: 'Going back to `/b` shows the right page, but adds it to the end of the stack, as if its address had been typed. With no id to go by, it can\'t tell the difference.',
 	steps: [
 		s.open('/a'),
 		s.setting('noCache', true),

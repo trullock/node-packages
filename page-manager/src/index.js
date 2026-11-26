@@ -260,6 +260,10 @@ function completeLoad(data, page)
 		stackPointer++;
 	}
 
+	// The browser made this entry, so it has no id yet. Giving it one means it can be recognised when it's returned to, and
+	// that the only entries without one are new ones the browser has just made, such as by changing the hash
+	tagEntry(stack[stackPointer].uid);
+
 	// set initial page
 	emitUrlChanged(window.location.pathname + window.location.search + window.location.hash);
 }
@@ -365,11 +369,21 @@ function getNewUid()
 	return uid + 1;
 }
 
+// gives the browser's current history entry the id of a stack entry
+function tagEntry(uid)
+{
+	window.history.replaceState({ ...window.history.state, uid }, '');
+}
+
 async function handleHistoryAction(event, url, data, page) {
 	if (event.action == 'push') {
 		let newUid = getNewUid()
 
-		window.history.pushState({ uid: newUid }, null, url);
+		// for an entry the browser has already made, such as by changing the hash, it just needs an id
+		if (event.browser)
+			tagEntry(newUid);
+		else
+			window.history.pushState({ uid: newUid }, null, url);
 		
 		// remove future
 		stack.splice(stackPointer + 1, stack.length - stackPointer);
@@ -613,26 +627,22 @@ export async function ready()
 
 	// listen for browser navigations
 	window.addEventListener("popstate", async e => {
+		// Every entry page manager knows about has an id, so one without is new, made by the browser, such as by setting
+		// location.hash or following a link to a #fragment which wasn't intercepted. It's treated as a navigation to it,
+		// which as it's the same page, updates it
+		if (!e.state && !manuallyAdjustingHistory)
+		{
+			let url = window.location.pathname + window.location.search + window.location.hash;
+			showPage(url, null, { action: 'push', distance: 0, browser: true }).catch(e => console.error(e));
+			return;
+		}
+
 		let newUid = -1;
 		let newPointer = -1;
 		let context = null;
 		
-		if(!e.state)
-		{
-			// We must have backed to the first page, but this could be the true first page or a hard load/refresh mid-stack.
-			// rewind to find the last LOAD
-			for(let i = stackPointer; i >= 0; i--)
-			{
-				if(stack[i].data.originalEvent.action == 'load')
-				{
-					newUid = stack[i].uid;
-					newPointer = i;
-					context = stack[i];
-					break;
-				}
-			}
-		}
-		else
+		// only while rewriting history, which doesn't need a context
+		if (e.state)
 		{
 			newUid = e.state.uid
 			for (var i = 0; i < stack.length; i++)
