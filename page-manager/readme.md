@@ -135,7 +135,7 @@ saved to session storage when the page unloads, so that it survives reloads, and
 |---|---|
 | `load` | The page was loaded, by opening the app, reloading, or typing an address |
 | `push` | `navigate()`, adding a history entry |
-| `replace` | `replace()` or `refresh()`, changing the current history entry |
+| `replace` | `replace()`, changing the current history entry, or `refresh()`, which doesn't change history |
 | `back`, `fwd` | The browser's Back or Forward buttons, or `back()` |
 | `show` | `show()`, showing a page without changing the URL or history |
 
@@ -327,15 +327,15 @@ example shows a typical click handler.
 | `navigate(url, data)` | Changes | Adds an entry | As following a link |
 | `replace(url, data)` | Changes | Changes the current entry | So that going back doesn't return to the current page |
 | `show(url, data)` | Doesn't change | Doesn't change | Shows another page in place of the current one |
-| `refresh()` | Doesn't change | Doesn't change | Updates the current page, with the data it was shown with |
+| `refresh()` | Doesn't change | Doesn't change | Shows the current entry's page again, with the data it was shown with. Usually that's an update, with action `replace` |
 | `back(data)` | Changes | Moves back an entry | As the Back button |
 
 `url` is a path, with any query string and hash, such as `/things/1?tab=history`. For `navigate()` and `replace()`, it can
 also be just a hash, such as `#notes`, which is short for the current URL with that hash in place of any it has. `data` is
 optional, and given to the page along with its parameters.
 
-Each returns once it's started, rather than when the page is showing, except `replace()` and `show()`, which return a promise of
-the page shown.
+Each returns once it's started, rather than when the page is showing, except `replace()`, `show()` and `refresh()`, which return
+a promise of the page shown.
 
 `replace()` with the URL of the entry before the current one collapses the two, rather than leaving two neighbouring entries for
 the same page.
@@ -692,6 +692,9 @@ This includes breaking changes, so is intended to be released as 2.0.0.
   registered.
 - **`PageShowError` works everywhere.** It's now handled after `replace()`, `show()`, `refresh()`, and `navigate()` after
   confirming unsaved changes. `replace()` and `show()` now resolve with the page shown, rather than rejecting.
+- **`refresh()` gives the `replace` action.** Previously `opts.event.action` was `undefined` after a refresh. Pages which do
+  something different for `replace`, such as skipping work, now do so on refresh as well. `refresh()` also now returns a promise
+  of the page shown.
 - **Redirect loops.** A page which keeps redirecting now shows the error page after 10 redirects, rather than looping forever.
 
 **Fixed**
@@ -703,6 +706,7 @@ This includes breaking changes, so is intended to be released as 2.0.0.
   visible alongside the next (A7)
 - Navigating to just a hash, such as `navigate('#notes')`, when the URL already has one, goes to the URL with the new hash,
   rather than dropping both (A10)
+- `refresh()` gives pages a proper event, and doesn't change history, even when the entry before has the same URL (A9)
 
 ### Earlier versions
 

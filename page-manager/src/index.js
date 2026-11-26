@@ -51,7 +51,8 @@ export function getPath(name, values) {
 
 export function refresh() {
 	let frame = stack[stackPointer];
-	showPage(frame.data.route.url, frame.data, 'replace');
+	// a replace, as far as the page is concerned, but history stays as it is
+	return showPage(frame.data.route.url, frame.data, { action: 'replace', distance: 0, refresh: true });
 }
 
 function emitUrlChanged(url)
@@ -377,6 +378,10 @@ async function handleHistoryAction(event, url, data, page) {
 		stackPointer++;
 
 		emitUrlChanged(url);
+	}
+	else if (event.action == 'replace' && event.refresh)
+	{
+		// the url hasn't changed, and the entry is the same one
 	}
 	else if (event.action == 'replace') 
 	{

@@ -31,7 +31,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Basics](#basics) (13, 4 known to fail)
 - [Back and forward](#back-and-forward) (4)
 - [Replacing](#replacing) (7, 2 known to fail)
-- [Staying on the same page](#staying-on-the-same-page) (15, 3 known to fail)
+- [Staying on the same page](#staying-on-the-same-page) (17, 2 known to fail)
 - [Reloading and page loads](#reloading-and-page-loads) (17, 5 known to fail)
 - [Pages which fail](#pages-which-fail) (23, 2 known to fail)
 - [Unsaved changes](#unsaved-changes) (19, 4 known to fail)
@@ -728,8 +728,6 @@ As A11, by an ordinary `<a href="#section">` which nothing intercepts.
 
 ### A9: refresh() updates the current page
 
-**Known to fail.**
-
 It shows the page again with its original data, as a `replace` of itself, and doesn't affect history.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -742,8 +740,6 @@ It shows the page again with its original data, as a `replace` of itself, and do
    - **Stack** is `/a  >/b` (`>` marks the current entry)
    - **Log** is `update b (replace)`
    - **Errors** is empty
-
-**What happened instead:** The page is updated, but with no action, so the log says `update b (undefined)`. `refresh()` passes the text "replace" where an event object is needed.
 
 ### S4: History works after refresh()
 
@@ -846,6 +842,52 @@ It's the page already showing.
    - **Stack** is `>/a` (`>` marks the current entry)
    - **Params** includes `x: "1"`
    - **Log** is `update a (show)`
+   - **Errors** is empty
+
+### S11: refresh() when the entry before has the same URL
+
+Replacing with the previous entry's URL collapses the two (see R4), but refreshing doesn't change the URL, so should leave both.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/b`.
+4. Click **refresh()**.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /b  >/b` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /b` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /b` (`>` marks the current entry)
+   - **Errors** is empty
+
+### S12: refresh() of a page which fails
+
+Refreshing updates the page, which can fail like anything else, so the error page is shown.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/crash-update`.
+3. Click **refresh()**.
+4. **Check that:**
+   - the address bar shows `/crash-update`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  >/crash-update` (`>` marks the current entry)
+   - **Error** is `crash in update`
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /crash-update` (`>` marks the current entry)
    - **Errors** is empty
 
 ## Reloading and page loads

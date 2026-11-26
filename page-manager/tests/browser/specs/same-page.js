@@ -103,7 +103,6 @@ scenario({
 scenario({
 	id: 'A9', title: 'refresh() updates the current page',
 	why: 'It shows the page again with its original data, as a `replace` of itself, and doesn\'t affect history.',
-	now: 'The page is updated, but with no action, so the log says `update b (undefined)`. `refresh()` passes the text "replace" where an event object is needed.',
 	steps: [
 		s.open('/a'), s.link('/b'),
 		s.clearLog(),
@@ -182,5 +181,31 @@ scenario({
 		s.clearLog(),
 		s.show('/a?x=1'),
 		s.expect({ url: '/a', page: 'a', stack: ['>/a'], calls: ['update a (show)'], params: { x: '1' } })
+	]
+});
+
+scenario({
+	id: 'S11', title: 'refresh() when the entry before has the same URL',
+	why: 'Replacing with the previous entry\'s URL collapses the two (see R4), but refreshing doesn\'t change the URL, so should leave both.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/b'),
+		s.refresh(),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '/b', '>/b'] }),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b', '/b'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/b', '/b'] })
+	]
+});
+
+scenario({
+	id: 'S12', title: 'refresh() of a page which fails',
+	why: 'Refreshing updates the page, which can fail like anything else, so the error page is shown.',
+	steps: [
+		s.open('/a'), s.link('/crash-update'),
+		s.refresh(),
+		s.expect({ url: '/crash-update', page: 'error', error: 'crash in update', stack: ['/a', '>/crash-update'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/crash-update'] })
 	]
 });
