@@ -1,6 +1,6 @@
 import * as pageManager from '@trullock/page-manager';
 
-const { PageShowError } = pageManager;
+const { PageNotFoundError, PageForbiddenError } = pageManager;
 const $ = selector => document.querySelector(selector);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -65,7 +65,9 @@ function add(name, routes, behaviour = {})
 
 		async show(opts) {
 			record('show', name, opts);
-			await behaviour.show?.(opts);
+			// a page which redirects returns straight away, without showing itself
+			if (await behaviour.show?.(opts) === false)
+				return;
 			this.render(opts);
 			this.$page.style.display = 'block';
 			// as the real apps do
@@ -107,10 +109,14 @@ function add(name, routes, behaviour = {})
 	});
 }
 
-const fail = (...args) => ({ show() { throw new PageShowError(...args); } });
+// pages which redirect, as real ones do, by navigating from show() and returning
+const redirect = (method, url) => ({ show() { pageManager[method](url); return false; } });
+const errorMessage = '<p>Error: <span class="error"></span></p>';
+const showError = name => ({ html: errorMessage, show(opts) { document.querySelector(`[data-page=${name}] .error`).textContent = opts.error?.message ?? ''; } });
 
 add('loading', '/loading');
-add('error-404', '/404');
+add('error-404', '/404', showError('error-404'));
+add('error-403', '/403', showError('error-403'));
 add('root', '/');
 for (let name of ['a', 'b', 'c', 'd'])
 	add(name, '/' + name);
@@ -127,23 +133,27 @@ add('dirty', '/dirty', { dirty: true });
 add('dirty2', '/dirty2', { dirty: true });
 add('forbidden', '/forbidden');
 // the default errorPageName
-add('error', '/error', { html: '<p>Error: <span class="error"></span></p>', show(opts) { document.querySelector('[data-page=error] .error').textContent = opts.error?.message; } });
+add('error', '/error', showError('error'));
 add('secure', '/secure', { options: { extra: { auth: true } } });
 add('sign-in', '/sign-in', { html: '<button data-do="signIn">Sign in</button>' });
-add('fail-replace', '/fail-replace', fail('/', 'Failed', {}, 'replace'));
-add('fail-replace-a', '/fail-replace-a', fail('/a', 'Failed', {}, 'replace'));
-add('fail-push', '/fail-push', fail('/forbidden', 'Failed', {}, 'push'));
-add('fail-show', '/fail-show', fail('/a', 'Failed'));
+add('fail-replace', '/fail-replace', redirect('replace', '/'));
+add('fail-replace-a', '/fail-replace-a', redirect('replace', '/a'));
+add('fail-push', '/fail-push', redirect('navigate', '/forbidden'));
+add('fail-show', '/fail-show', redirect('show', '/a'));
+add('redirect-boot', '/redirect-boot', { boot() { pageManager.replace('/a'); } });
+add('missing', '/missing', { show() { throw new PageNotFoundError('Thing not found'); } });
+add('missing-boot', '/missing-boot', { boot() { throw new PageNotFoundError('Thing not found in boot'); } });
+add('denied', '/denied', { show() { throw new PageForbiddenError('Not yours'); } });
 add('crash', '/crash', { show() { throw new Error('crash'); } });
 add('crash-boot', '/crash-boot', { boot() { throw new Error('crash in boot'); } });
 add('crash-update', '/crash-update', { update() { throw new Error('crash in update'); } });
-add('fail-to-crash', '/fail-to-crash', fail('/crash', 'Failed', {}, 'replace'));
-add('loop', '/loop', fail('/loop', 'Failed', {}, 'replace'));
+add('fail-to-crash', '/fail-to-crash', redirect('replace', '/crash'));
+add('loop', '/loop', redirect('replace', '/loop'));
 
 // --- panel ---
 
 const links = ['/', '/a', '/b', '/c', '/d', '/item/1', '/item/2', '/item/AbC', '/item/aBc', '/shared/1', '/shared/2', '/multi/one', '/multi/two/2', '/lazy',
-	'/filters', '/slow1', '/slow2', '/slow3', '/slow-load', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/crash', '/crash-boot', '/crash-update', '/fail-to-crash', '/loop', '/nowhere', '/a/'];
+	'/filters', '/slow1', '/slow2', '/slow3', '/slow-load', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/redirect-boot', '/missing', '/missing-boot', '/denied', '/crash', '/crash-boot', '/crash-update', '/fail-to-crash', '/loop', '/nowhere', '/a/'];
 $('#links').innerHTML = links.map(url => `<a href="${url}">${url}</a>`).join(' ');
 
 document.addEventListener('click', e => {

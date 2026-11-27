@@ -21,6 +21,10 @@ The browser won't let us enumerate or edit its session history, so we keep a sha
 | `backData` | Data passed to `back()`, merged into the target frame's data on the next back |
 | `manuallyAdjustingHistory` | `false`, or a callback which consumes popstates during a history rewrite |
 | `handlingBeforeHide` | `false`, `'ignore'`, `'step1'` or `'step2'` |
+| `visible` | `{ page, path, frame }` of the page actually showing, or `null` part way through a navigation. `path` is `null` for an error page, so going to the same url again tries again |
+| `transition` | The current navigation: `{ event, takeovers, recorded, done, superseded, showing }` |
+| `hiding` | Pages part way through hiding, so that showing one again waits for it |
+| `loadingPages` | Promises of pages part way through loading, by cache key, so that two navigations make one page |
 
 `uid` links a frame to its browser entry through `history.state.uid`. Entries made by `pushState` get one then. An entry
 made by a page load starts with **null** state, and is given its frame's uid by `completeLoad` (`tagEntry`, a
@@ -29,17 +33,18 @@ hash, and entries from before an upgrade to this version.
 
 ### Invariants
 
-1. `stack[stackPointer]` describes the browser's current entry. (Interrupts and `show()` deliberately let
-   the displayed page differ from the address bar.)
-2. `stack[stackPointer].page` is the visible page; it is the one the next navigation will hide.
+1. `stack[stackPointer]` describes the browser's current entry, from the moment the browser moves. (Interrupts and `show()`
+   deliberately let the displayed page differ from the address bar.)
+2. `visible.page` is the page showing, and the one the next navigation hides or updates. `stack[stackPointer].page` is the
+   page last shown for the entry.
 3. Stack order matches browser order. **Uids are identities, not positions**: `replace` allocates a new
    maximum uid wherever the frame is. So direction is worked out from positions.
-4. Only one transition runs at a time. Nothing enforces this.
+4. Only the current `transition` changes anything. One taken over from stops at its next `check(t)`.
 
 ## Startup
 
 1. `init(opts)`: merge options, `loadStack(false)`, load and show the loading page.
-2. `ready()`: start `showPage(<current url>, null, load)` (not awaited) and attach `popstate` and
+2. `ready()`: start `go(<current url>, restoreData(url), load)` (not awaited) and attach `popstate` and
    `beforeunload` listeners.
 
 They are separate so that an app can show the loader while, for example, auth initialises.
@@ -47,28 +52,53 @@ They are separate so that an app can show the loader while, for example, auth in
 For the load, `restoreData` gives `showPage` the stored data of the frame whose uid is in `history.state`, if its url is the
 current one, without its stale `scrollY`. So data passed with a navigation survives reloads and returning across page loads.
 
-`showPage` handles `load` separately and reconciles the restored stack:
+`completeLoad` reconciles the restored stack with the loaded entry:
 
 | Condition | Result |
 |---|---|
 | No stack | Push frame, uid 0 |
-| Current frame has the same URL | Treat as refresh; update that frame |
-| Otherwise | Treat as a hard navigation; drop the future and push a frame |
+| `history.state.uid` is the current frame's | A reload, or returning across a page load: update that frame |
+| Otherwise | A new entry, such as a typed address: drop the future and push a frame |
 
-## `showPage(url, data, event)`
+## Navigations
 
-1. Parse the route, falling back to the 404 route. `data.route.url` stays as requested.
+Every navigation starts with `go(url, data, event)`, which calls `beginTransition` then `showPage`. Nested calls for the
+same navigation, such as for an interrupt, call `showPage` with the same transition.
+
+`beginTransition` makes the navigation the current one. If the previous one hasn't finished (`done`), it's marked
+`superseded`, and this one **takes over**, doing to history what the unfinished one would have:
+
+| Unfinished | A `push` or `replace` taking over becomes |
+|---|---|
+| `load` | `load`, after `replaceState` to the new url, so the browser's entry for the load is reused |
+| `push`, not yet `recorded` | `push` |
+| `push`, `recorded` | `replace`, of the entry the push added |
+| `replace` | `replace` |
+| `back`, `fwd`, `show` | Unchanged |
+
+This is how pages redirect, by calling `replace()` or `navigate()` from `boot()` or `show()`, and how quick clicks work.
+`takeovers` counts consecutive takeovers; beyond 10, `showRoute` throws "Too many redirects", which shows the error page.
+
+`check(t)` after each `await` throws `Superseded` in a navigation taken over from. `abandon` then hides any page it had
+started showing, unless the new navigation is showing it.
+
+### `showPage(url, data, event, t)`
+
+1. Parse the route. With none, it's a `PageNotFoundError` (`showFailure`). `data.route.url` stays as requested.
 2. Copy route/query params onto `data`; set `data.route` and `data.event`. `data.originalEvent` is set only
    if `data` has no event yet, so it records how a frame was first created.
 3. Await `pageInterrupt(routeResult)`. If it redirects, store `goal` and restart with the new URL and the
-   **same event**.
-4. Find the cached page, or start `loadPage` (template, clone, attach, construct, `boot`).
-5. `load` event: show, reconcile, done (above).
-6. Same path as the current frame: `handleHistoryAction`, then `page.update(data)`. No show/hide or loader.
+   **same event** and transition.
+4. `showRoute`. `getPage` gives the cached page, the promise of one already loading, or starts `loadPage` (template, clone,
+   attach, construct, `boot`).
+5. `load` event: show, `completeLoad`, done.
+6. Same path as `visible`: `handleHistoryAction`, then `page.update(data)`. No show/hide or loader.
    This covers refresh, hash changes and query changes. The path must be identical, including its case and any
    trailing slash.
-7. Otherwise: save `scrollY` on the old frame, show loader, hide the old page while awaiting the new one,
-   `handleHistoryAction`, scroll to top, `page.show(data)`, set title, hide loader.
+7. Otherwise: save `scrollY` on the visible page's frame, show loader, hide the visible page while awaiting the new one,
+   `handleHistoryAction`, scroll to top, `page.show(data)` (after any hide of it in progress), set title, hide loader.
+
+Every path ends with `setVisible`, which marks the transition `done`.
 
 ### Actions
 
@@ -77,26 +107,30 @@ current one, without its stale `scrollY`. So data passed with a navigation survi
 | `load` | `ready()` | None; handled in `showPage` |
 | `push` | `navigate()` | `pushState`, truncate future, append frame |
 | `replace` | `replace()`, and `refresh()` with `refresh: true` | `replaceState` and new frame; or collapse, below. Nothing for a refresh |
-| `back` / `fwd` | `popstate` | Move pointer by `event.distance` |
-| `show` | `show()`, `PageShowError` without an action | Records the shown page as the frame's `page`, and its path as `shownPath`, keeping the frame's url and data |
+| `back` / `fwd` | `popstate` | None: the pointer moved when the browser did. Records the frame's page |
+| `show` | `show()` | Records the shown page as the frame's `page`, keeping the frame's url and data |
 
 **Collapse:** replacing with the *previous* frame's URL would leave duplicate neighbours, so it instead
 rewrites history without the current frame.
 
-History changes **before** `show()` runs. If `show()` throws, the failing page already has an entry, which
-is why a `PageShowError` redirect usually specifies `replace`.
+History changes **before** `show()` runs, so a page which redirects from `show()` already has an entry, which the
+takeover reuses. One which redirects from `boot()` doesn't yet.
 
 ### Failures
 
-`showPage` catches anything thrown while showing (`showRoute`), and records in `progress` how far it got:
+`showPage` catches anything thrown while showing (`showRoute`). In a superseded navigation it's ignored. Otherwise
+`showFailure` shows, in the failing page's place:
 
-- **`PageShowError`**: `showRedirect` shows the page asked for, with the action asked for. On a page load, the browser has
-  already made an entry, so it's shown as a load, then the entry replaced if asked. After 10 redirects (`event.redirects`) the
-  error is treated as unexpected. A redirect skips the same-page check, as the page it would stay on is the one which failed.
-- **Anything else**: `showErrorPage` shows the page named by `errorPageName`, given `data.error`. It hides the current page if
-  that hadn't happened yet, makes the history change if that hadn't happened yet, and records the error page as the frame's
-  page, keeping the failing URL and data, so that returning to the frame tries again. Without an error page, or if it fails,
-  the loading page is hidden and the original error thrown.
+| Thrown | Page |
+|---|---|
+| `PageNotFoundError`, including for an unknown url | `error404PageName` |
+| `PageForbiddenError` | `error403PageName` |
+| Anything else, also logged | `errorPageName` |
+
+A missing 404 or 403 page falls back to the error page. The page is given `data.error`. `showFailure` hides the visible page,
+makes the history change if that hadn't happened yet (`t.recorded`), and records the page shown as the frame's page, keeping
+the failing url and data, so that returning to the frame tries again. Without a page to show, or if it fails, the loading page
+is hidden and the original error thrown.
 
 ## Back and forward
 
@@ -106,7 +140,7 @@ is why a `PageShowError` redirect usually specifies `replace`.
 
 1. `handleBeforeHidePart2`: we just undid a navigation; ask the user, then redo it if confirmed.
 2. `handleBeforeHidePart1`: the page objects; undo the browser's move so the URL stays correct meanwhile.
-3. `handlePopstate`: an active history rewrite, or a normal `showPage`.
+3. `handlePopstate`: an active history rewrite, or else it sets `stackPointer` straight away, then `go`.
 
 A confirmed back therefore produces three popstates: original, undo, redo.
 
@@ -142,7 +176,7 @@ a bug was seen in.
 | `navigate('goal')` | Both; after sign-in, sign-up and similar |
 | `pageInterrupt` | Both; authentication and authorisation. Async in A |
 | `beforeHide` | Both, heavily; unsaved form changes, through an async modal |
-| `PageShowError` | Both, heavily; not found, forbidden, already signed in, locked |
+| `PageShowError` | Both, heavily; not found, forbidden, already signed in, locked. Removed: see the readme's changelog for the replacements |
 | `page-manager.url-changed` | A; analytics |
 | `show`, `back`, `refresh`, `removeHistory`, `purgeCache` | No app use found in either |
 
@@ -150,11 +184,9 @@ Both wrap each page in a Vue app: `boot` mounts it and later calls forward to co
 falls back to the component's `show` (A) or always calls it (B), so `show` hooks must be repeatable. A's
 filtered pages skip `show` when `event.action == 'replace'` to avoid looping.
 
-Both use the base page to restore `opts.scrollY` or scroll to `opts.route.params.hash`. Pages cannot call
-`navigate()` inside `show()`; they throw `PageShowError`.
-
-`PageShowError` recovery exists for `navigate`, `popstate` and `ready`, but not `replace`, `refresh`,
-`show`, or a `navigate` continued after a `beforeHide` prompt.
+Both use the base page to restore `opts.scrollY` or scroll to `opts.route.params.hash`. Both throw `PageShowError` to
+redirect, as calling `navigate()` inside `show()` used to get stuck. Upgrading means converting those to `replace()`,
+`PageNotFoundError` or `PageForbiddenError`: 34 uses between them, mostly redirects to `/` or `/admin`.
 
 ## Router 2 and its effects
 
@@ -175,13 +207,13 @@ Both use the base page to restore `opts.scrollY` or scroll to `opts.route.params
 
 | # | Defect | Trigger and result | Reproduced |
 |---|---|---|---|
-| A1 | The 404 branch in `showPage` throws: an inner `let url` shadows the parameter, so logging it is a `ReferenceError` | Any unknown URL: navigating does nothing, a hard load stays on the loading page | Yes |
+| A1 | ~~The 404 branch in `showPage` throws: an inner `let url` shadows the parameter~~ **Fixed**: an unknown url is a `PageNotFoundError`, shown by `showFailure` | Any unknown URL: navigating did nothing, a hard load stayed on the loading page | Yes |
 | A2 | ~~Null-state lookup matches the current frame once it has been refreshed~~ **Fixed** by tagging loaded entries (see A11) | `/a`, `/b`, refresh, Back: URL `/a`, page `/b` | Yes |
 | A3 | ~~`popstate` infers direction from uids~~ **Fixed**: it compares positions in the stack | `/a`, `/b`, `/c`, Back, `replace('/b?f=1')`, Forward: showed `/c`, with the pointer at `/a`. With `beforeHide`, the page didn't follow the URL and wasn't asked | Yes |
-| A4 | Transitions overlap, and the pointer moves after async work | Two quick Backs: pointer -1, two pages visible. Two quick navigates: two pages visible. The same new link twice: two frames and two instances | Yes |
+| A4 | ~~Transitions overlap, and the pointer moves after async work~~ **Fixed**: a navigation takes over from an unfinished one (`beginTransition`), the pointer moves when the browser does, pages loading are shared (`loadingPages`) and showing waits for hiding (`hiding`) | Two quick Backs: pointer -1, two pages visible. Two quick navigates: two pages visible. The same new link twice: two frames and two instances | Yes |
 | A5 | ~~History rewrite reads `page.title` from frames with no page~~ **Fixed** | `/a` to `/d`, refresh, `replace('/c')`: was an uncaught error, URL `/a`, page `/c`, history unusable | Yes |
-| A6 | A failed `show` with a `push` recovery leaves the failing entry | Back retries it and pushes the error page again, forever | Yes |
-| A7 | ~~The `show` action doesn't update the frame's page~~ **Fixed**: the frame records the page shown and its path (`shownPath`), used by the same-page check, and cleared on returning to the frame | `PageShowError` without an action, or `show()`, then `navigate`: two pages were visible | Yes |
+| A6 | ~~A failed `show` with a `push` recovery leaves the failing entry~~ **Fixed**: redirects are navigations which take over, reusing the entry | Back retried the failing page, which pushed the error page again, forever | Yes |
+| A7 | ~~The `show` action doesn't update the frame's page~~ **Fixed**: `visible` records the page actually showing and its path, which the next navigation hides or updates | `PageShowError` without an action, or `show()`, then `navigate`: two pages were visible | Yes |
 | A8 | Params are copied over internal data | `?event=x`: `originalEvent` is never set, and a later Back throws. `?originalEvent=x` replaces it, which no longer matters, as frames aren't found by their event since A11 | Yes |
 | A9 | ~~`refresh()` passes `'replace'` rather than an event~~ **Fixed**: it passes `{ action: 'replace', refresh: true }`, and `handleHistoryAction` leaves history alone for a refresh | `data.event` was a string, so `event.action` was undefined in the page's `update` | Yes |
 | A10 | ~~`expandOnlyHash` drops the new hash~~ **Fixed** | `navigate('#y')` on `/a#x` went to `/a` | Yes |
@@ -206,9 +238,9 @@ a failed page load there was no current frame, so `navigate` threw. Now the erro
 | B5 | Entry-1 workaround loads a second default page and leaves a frame with no `event` | `/`, then a page redirecting to `/` by `replace`: two root pages in the DOM, `printStack` throws | Yes |
 | B6 | `handleHistoryAction` isn't awaited by `showPage` | A collapse races `show`. No visible harm in these tests beyond A5 and B5 | Read |
 | B7 | `purgeCache` removes the loading page and pages still in use | The next `navigate` throws, with nothing visible | Yes |
-| B8 | Two unknown URLs in a row share the 404 path, so the second gets `update` | Hidden by A1. Confirmed with A1 fixed in a copy | Yes |
+| B8 | ~~Two unknown URLs in a row share the 404 path, so the second gets `update`~~ **Fixed**: an error page is visible with no path, so is always hidden and shown again | Hidden by A1 | Yes |
 | B9 | A uid missing from the stack leaves pointer/context as `-1`/`null` | Throws, as in A13 | Yes |
-| B10 | ~~No `PageShowError` recovery for `replace`, `refresh`, `show`, or a `navigate` continued after `beforeHide`~~ **Fixed**: recovery is in `showPage`, so applies to all | Unhandled rejection | Yes |
+| B10 | ~~No `PageShowError` recovery for `replace`, `refresh`, `show`, or a `navigate` continued after `beforeHide`~~ **Fixed**, and `PageShowError` removed: redirects are navigations from `boot()`/`show()`, which work however the page was reached | Unhandled rejection | Yes |
 | B11 | `replace` and `refresh` ignore `beforeHide` | Documented limitation for `replace` | Yes |
 | B12 | Data passed with a navigation is restored across page loads from JSON in `sessionStorage`, so only JSON-safe values survive | `navigate(url, { when: new Date() })`, reload: `when` is a string. Functions and class instances are lost | Yes |
 

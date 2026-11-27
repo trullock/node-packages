@@ -107,7 +107,6 @@ scenario({
 scenario({
 	id: 'A1', title: 'An unknown URL shows the 404 page',
 	why: 'Following a link to a URL with no route should show the page named by `error404PageName`, leaving the requested URL in the address bar.',
-	now: 'Nothing. The page and address bar stay at `/a`, and the console shows "Cannot access \'url\' before initialization". The code which handles unknown URLs declares a variable called `url`, hiding the one it goes on to log.',
 	steps: [
 		s.open('/a'),
 		s.link('/nowhere'),
@@ -120,7 +119,6 @@ scenario({
 scenario({
 	id: 'A1-load', title: 'Loading an unknown URL shows the 404 page',
 	why: 'The same as A1, for someone arriving by a bad link from elsewhere.',
-	now: 'The loading page stays up forever, for the same reason as A1.',
 	steps: [
 		s.open('/nowhere'),
 		s.expect({ url: '/nowhere', page: 'error-404', stack: ['>/nowhere'] }),
@@ -132,7 +130,6 @@ scenario({
 scenario({
 	id: 'A1-slash', title: 'A trailing slash is a different, unknown, URL',
 	why: 'Since router 2, `/a/` isn\'t `/a`. With no route of its own it should show the 404 page.',
-	now: 'Nothing happens, as in A1.',
 	steps: [
 		s.open('/b'),
 		s.link('/a/'),
@@ -143,7 +140,6 @@ scenario({
 scenario({
 	id: 'B8', title: 'Two unknown URLs in a row both show the 404 page',
 	why: 'Both use the same page, but they\'re different URLs, so the 404 page should be hidden and shown again, as it would be for any other pair of URLs.',
-	now: 'Nothing happens, as in A1. Once that\'s fixed, the second is expected to be treated as the same page, and get `update` instead.',
 	steps: [
 		s.open('/b'),
 		s.link('/nowhere'),

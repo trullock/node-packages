@@ -1,11 +1,11 @@
 import { area, scenario } from '../scenario.js';
 import * as s from '../steps.js';
 
-area('Pages which fail', 'A page\'s `show` can throw a `PageShowError` to show another page instead, such as when it doesn\'t exist or isn\'t allowed. Other errors are unexpected.');
+area('Redirects and failures', 'A page can redirect, by calling `replace()`, `navigate()` or `show()` from its `boot()` or `show()`, then returning. The test app\'s `fail-` pages do. A page can also throw a `PageNotFoundError` or `PageForbiddenError` to show the 404 or 403 page in its place, and anything else it throws shows the error page.');
 
 scenario({
-	id: 'E1', title: 'Redirecting by replace',
-	why: 'The failing page\'s entry becomes one for the page shown instead.',
+	id: 'E1', title: 'Redirecting by replace()',
+	why: 'A page which calls `replace()` from `show()` is never shown: its entry becomes one for the page it redirects to.',
 	steps: [
 		s.open('/b'),
 		s.link('/fail-replace-a'),
@@ -16,7 +16,7 @@ scenario({
 });
 
 scenario({
-	id: 'E2', title: 'Redirecting by replace, on a page load',
+	id: 'E2', title: 'Redirecting by replace(), on a page load',
 	why: 'Someone might arrive at the failing page directly.',
 	steps: [
 		s.open('/fail-replace-a'),
@@ -25,7 +25,7 @@ scenario({
 });
 
 scenario({
-	id: 'E3', title: 'Redirecting by replace, on a page load with history',
+	id: 'E3', title: 'Redirecting by replace(), on a page load with history',
 	why: 'As E2, with entries before it.',
 	steps: [
 		s.open('/c'), s.link('/b'),
@@ -37,7 +37,7 @@ scenario({
 });
 
 scenario({
-	id: 'E4', title: 'Redirecting by replace, to the previous page',
+	id: 'E4', title: 'Redirecting by replace(), to the previous page',
 	why: 'It would leave two neighbouring entries for that page, so they\'re collapsed (see R4).',
 	steps: [
 		s.open('/b'), s.link('/a'),
@@ -49,7 +49,7 @@ scenario({
 });
 
 scenario({
-	id: 'B5', title: 'Redirecting by replace, to the first page',
+	id: 'B5', title: 'Redirecting by replace(), to the first page',
 	why: 'As E4, where collapsing leaves just one entry. Both real apps redirect to `/` this way. The browser can\'t remove the second entry, so page manager leaves one for the default page ahead of it, but that shouldn\'t be otherwise noticeable.',
 	now: 'There are two copies of the root page in the DOM, and the entry left ahead is incomplete, so the stack can\'t be printed.',
 	steps: [
@@ -64,19 +64,18 @@ scenario({
 });
 
 scenario({
-	id: 'E5', title: 'Redirecting by push shows the other page',
-	why: 'One of the real apps pushes its "forbidden" and "not found" pages.',
+	id: 'E5', title: 'Redirecting by navigate() reuses the entry',
+	why: 'A page which calls `navigate()` from `show()` is never shown, so its entry is reused, as for `replace()`. Otherwise going back would return to it, and it would redirect again.',
 	steps: [
 		s.open('/a'),
 		s.link('/fail-push'),
-		s.expect({ url: '/forbidden', page: 'forbidden' })
+		s.expect({ url: '/forbidden', page: 'forbidden', stack: ['/a', '>/forbidden'] })
 	]
 });
 
 scenario({
-	id: 'A6', title: 'Back from a page redirected to by push',
+	id: 'A6', title: 'Back from a page redirected to by navigate()',
 	why: 'You should be able to get back to where you were.',
-	now: 'You never can. The failing page is left in history, so Back tries it again, and it pushes the error page again.',
 	steps: [
 		s.open('/a'),
 		s.link('/fail-push'),
@@ -86,8 +85,8 @@ scenario({
 });
 
 scenario({
-	id: 'E6', title: 'Redirecting with no action shows the other page in place',
-	why: 'The URL of the failing page stays in the address bar, as with `show()`.',
+	id: 'E6', title: 'Redirecting by show() shows the other page in place',
+	why: 'A page which calls `show()` from `show()` leaves its URL in the address bar.',
 	steps: [
 		s.open('/b'),
 		s.link('/fail-show'),
@@ -96,7 +95,7 @@ scenario({
 });
 
 scenario({
-	id: 'A7', title: 'Navigating on from a page redirected to with no action',
+	id: 'A7', title: 'Navigating on from a page redirected to by show()',
 	why: 'The page which is actually visible is the one to hide.',
 	steps: [
 		s.open('/b'),
@@ -112,7 +111,7 @@ scenario({
 
 scenario({
 	id: 'B10', title: 'replace() to a page which redirects',
-	why: 'A \`PageShowError\` should be handled however you get to the page.',
+	why: 'A redirect should work however you get to the page.',
 	steps: [
 		s.open('/b'), s.link('/c'),
 		s.replace('/fail-replace-a'),
@@ -143,7 +142,7 @@ scenario({
 
 scenario({
 	id: 'A14', title: 'An unexpected error shows the error page',
-	why: 'A page whose \`show\` throws something other than a \`PageShowError\` is replaced by the page named by \`errorPageName\` (by default "error"), which is given the error. The requested URL stays in the address bar, so that reloading tries again.',
+	why: 'A page whose \`show\` throws an error is replaced by the page named by \`errorPageName\` (by default "error"), which is given the error. The requested URL stays in the address bar, so that reloading tries again.',
 	steps: [
 		s.open('/a'),
 		s.link('/crash'),
@@ -172,13 +171,13 @@ scenario({
 
 scenario({
 	id: 'A14-update', title: 'An unexpected error updating the current page shows the error page',
-	why: 'As A14, for a page which fails when its query changes. The page should be hidden, as the error page is shown in its place.',
+	why: 'As A14, for a page which fails when its query changes. The page should be hidden, as the error page is shown in its place. Going back shows the page afresh, rather than updating it, which here works.',
 	steps: [
 		s.open('/a'), s.link('/crash-update'),
 		s.navigate('/crash-update?x=1'),
 		s.expect({ url: '/crash-update?x=1', page: 'error', error: 'crash in update', stack: ['/a', '/crash-update', '>/crash-update?x=1'] }),
 		s.back(),
-		s.expect({ url: '/crash-update', page: 'error', error: 'crash in update', stack: ['/a', '>/crash-update', '/crash-update?x=1'] })
+		s.expect({ url: '/crash-update', page: 'crash-update', stack: ['/a', '>/crash-update', '/crash-update?x=1'] })
 	]
 });
 
@@ -194,7 +193,7 @@ scenario({
 
 scenario({
 	id: 'A14-redirect', title: 'A redirect to a page which fails shows the error page',
-	why: 'The page a \`PageShowError\` redirects to can itself fail.',
+	why: 'The page redirected to can itself fail.',
 	steps: [
 		s.open('/a'),
 		s.link('/fail-to-crash'),
@@ -204,11 +203,11 @@ scenario({
 
 scenario({
 	id: 'A14-loop', title: 'A page which redirects to itself shows the error page',
-	why: 'Rather than going round in circles forever.',
+	why: 'Rather than going round in circles forever. After 10 navigations, each taking over from the last before it finished, it gives up.',
 	steps: [
 		s.open('/a'),
 		s.link('/loop'),
-		s.expect({ url: '/loop', page: 'error', error: 'Failed', stack: ['/a', '>/loop'] })
+		s.expect({ url: '/loop', page: 'error', error: "Too many redirects, ending at '/loop'", stack: ['/a', '>/loop'] })
 	]
 });
 
@@ -261,5 +260,120 @@ scenario({
 		s.expect({ url: '/b', page: 'b', stack: ['/crash', '>/b'] }),
 		s.back(),
 		s.expect({ url: '/crash', page: 'error', stack: ['>/crash', '/b'] })
+	]
+});
+
+scenario({
+	id: 'E11', title: 'Redirecting from boot()',
+	why: 'A page may know it has to redirect before it\'s first shown.',
+	steps: [
+		s.open('/b'),
+		s.link('/redirect-boot'),
+		s.expect({ url: '/a', page: 'a', stack: ['/b', '>/a'] }),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', stack: ['>/b', '/a'] })
+	]
+});
+
+scenario({
+	id: 'E12', title: 'Redirecting from boot(), on a page load',
+	why: 'As E11, arriving directly.',
+	steps: [
+		s.open('/redirect-boot'),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a'] })
+	]
+});
+
+scenario({
+	id: 'NF1', title: 'PageNotFoundError shows the 404 page in place',
+	why: 'For a page whose data doesn\'t exist. The URL stays in the address bar, as a server\'s 404 page would, and nothing extra is added to history, so going back works as normal. The 404 page is given the error.',
+	steps: [
+		s.open('/a'),
+		s.link('/missing'),
+		s.expect({ url: '/missing', page: 'error-404', error: 'Thing not found', stack: ['/a', '>/missing'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/missing'] }),
+		s.forward(),
+		s.expect({ url: '/missing', page: 'error-404', error: 'Thing not found', stack: ['/a', '>/missing'] })
+	]
+});
+
+scenario({
+	id: 'NF2', title: 'PageNotFoundError from boot()',
+	why: 'As NF1, where the page found out in \`boot()\`.',
+	steps: [
+		s.open('/a'),
+		s.link('/missing-boot'),
+		s.expect({ url: '/missing-boot', page: 'error-404', error: 'Thing not found in boot', stack: ['/a', '>/missing-boot'] })
+	]
+});
+
+scenario({
+	id: 'NF3', title: 'PageNotFoundError on a page load',
+	why: 'As NF1, arriving directly.',
+	steps: [
+		s.open('/missing'),
+		s.expect({ url: '/missing', page: 'error-404', error: 'Thing not found', stack: ['>/missing'] }),
+		s.link('/b'),
+		s.expect({ url: '/b', page: 'b', stack: ['/missing', '>/b'] })
+	]
+});
+
+scenario({
+	id: 'NF4', title: 'An unknown URL gives the 404 page an error',
+	why: 'The 404 page shows for unknown URLs and \`PageNotFoundError\` alike, so is given an error either way.',
+	steps: [
+		s.open('/a'),
+		s.link('/nowhere'),
+		s.expect({ url: '/nowhere', page: 'error-404', error: "Can't find page: '/nowhere'" })
+	]
+});
+
+scenario({
+	id: 'FB1', title: 'PageForbiddenError shows the 403 page in place',
+	why: 'As NF1, for a page which isn\'t allowed.',
+	steps: [
+		s.open('/a'),
+		s.link('/denied'),
+		s.expect({ url: '/denied', page: 'error-403', error: 'Not yours', stack: ['/a', '>/denied'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/denied'] })
+	]
+});
+
+scenario({
+	id: 'NF5', title: 'Going from the 404 page to another page which isn\'t found',
+	why: 'Both use the 404 page, which is shown again with the new error.',
+	steps: [
+		s.open('/missing'),
+		s.link('/nowhere'),
+		s.expect({ url: '/nowhere', page: 'error-404', error: "Can't find page: '/nowhere'", stack: ['/missing', '>/nowhere'] }),
+		s.back(),
+		s.expect({ url: '/missing', page: 'error-404', error: 'Thing not found', stack: ['>/missing', '/nowhere'] })
+	]
+});
+
+scenario({
+	id: 'E13', title: 'Redirecting by navigate() from a page shown by replace()',
+	why: 'The redirect takes the place of the replaced page, so replaces the entry too.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.replace('/fail-push'),
+		s.expect({ url: '/forbidden', page: 'forbidden', stack: ['/a', '>/forbidden'] })
+	]
+});
+
+scenario({
+	id: 'E14', title: 'Redirecting from a page reached by going back',
+	why: 'The browser has already moved to the entry, so a redirect by \`replace()\` replaces it.',
+	steps: [
+		s.open('/a'),
+		s.setting('signedIn', true),
+		s.link('/b'), s.link('/c'),
+		s.jump(-2),
+		s.replace('/fail-replace-a'),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/b', '/c'] }),
+		s.forward(),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b', '/c'] })
 	]
 });

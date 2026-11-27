@@ -30,6 +30,7 @@ Page Manager has some known defects, which are listed in [ARCHITECTURE.md](ARCHI
 - [Back, forward and reload](#back-forward-and-reload)
 - [Unsaved changes](#unsaved-changes)
 - [Signing in](#signing-in)
+- [Redirecting](#redirecting)
 - [Errors](#errors)
 - [Removing history](#removing-history)
 - [Caching](#caching)
@@ -196,7 +197,8 @@ getPath('view-thing', { thingId: 1, hash: 'comments' });          // '/things/1#
 | Page | Name, by default | Option to change it |
 |---|---|---|
 | The loading page | `loading` | `loadingPageName` |
-| The page for unknown URLs | `error-404` | `error404PageName` |
+| The page for unknown URLs, and for `PageNotFoundError` | `error-404` | `error404PageName` |
+| Optional: the page for `PageForbiddenError` | `error-403` | `error403PageName` |
 | The default page, used when there's nowhere else to go | `root` | `defaultPageName` |
 | Optional: the error page, shown when a page fails | `error` | `errorPageName` |
 
@@ -327,6 +329,7 @@ signing in. `ready()` then shows the page for the current URL, and starts listen
 | `beforeHide` | Never asks | See [Unsaved changes](#unsaved-changes) |
 | `loadingPageName` | `'loading'` | See [Pages which must be registered](#pages-which-must-be-registered) |
 | `error404PageName` | `'error-404'` | |
+| `error403PageName` | `'error-403'` | |
 | `errorPageName` | `'error'` | |
 | `defaultPageName` | `'root'` | |
 
@@ -348,16 +351,26 @@ also be just a hash, such as `#notes`, which is short for the current URL with t
 optional, and given to the page along with its parameters.
 
 Each returns once it's started, rather than when the page is showing, except `replace()`, `show()` and `refresh()`, which return
-a promise of the page shown.
+a promise of the page shown, or of `null` if another navigation took over first.
 
 `replace()` with the URL of the entry before the current one collapses the two, rather than leaving two neighbouring entries for
 the same page.
 
 ### Showing a page without navigating
 
-`show()`, and a `PageShowError` with no action, show a page in place of the current one, leaving the URL and history as they
-were. The history entry keeps its URL and data, so reloading, or going back to the entry later, shows the entry's own page
+`show()` shows a page in place of the current one, leaving the URL and history as they were. The history entry keeps its URL and data, so reloading, or going back to the entry later, shows the entry's own page
 again. Until then, the page shown is the one the next navigation hides, or updates if it goes to a URL for the same page.
+
+### Navigating before the last navigation has finished
+
+Pages can take a while to load or hide, and people don't wait. A navigation which starts before the last one has finished takes
+over from it: the last one stops, and its page is never shown, so only the latest navigation counts. This applies to clicking
+links, pressing Back and Forward, and calling `navigate()` and the like, in any combination.
+
+The navigation which takes over does to history what the unfinished one would have, so the page which was never shown isn't
+left in history. Clicking a second link before the first has loaded, for example, leaves one new entry, for the second.
+
+This is also how pages [redirect](#redirecting).
 
 ### Going to the same page
 
@@ -384,8 +397,6 @@ intercept, add an entry as `navigate()` would. As it's the same page, the page i
 
 Page Manager gives every history entry an id, stored in `history.state` under `uid`. Apps can use `history.state` for their own
 purposes, as long as they keep `uid`.
-
-There is currently a defect in pressing buttons in quick succession (A4). See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Unsaved changes
 
@@ -465,51 +476,74 @@ pageManager.navigate('goal', { fallback: '/account' });
 This goes to the goal, with the data it was requested with. If there isn't one, such as when someone went to sign in of their
 own accord, it goes to `fallback`, or the default page. A goal is only used once.
 
-## Errors
+## Redirecting
 
-### Redirecting from a page
-
-A page can't call `navigate()` while it's being shown. To show a different page instead, such as when what it shows doesn't exist
-or isn't allowed, throw a `PageShowError` from `show()`:
+A page sometimes needs to show another page instead, for reasons of its own, such as a sign-in page when someone is already
+signed in. It does so by calling `replace()` or `navigate()` from its `boot()` or `show()`, and returning straight away:
 
 ```js
-import { PageShowError } from '@trullock/page-manager';
-
-class ViewThingPage {
-	async show(opts) {
-		let thing = await getThing(opts.thingId);
-		if (!thing)
-			throw new PageShowError('/things', 'Thing not found', {}, 'replace');
+class SignInPage {
+	show(opts) {
+		if (currentUser) {
+			pageManager.replace('/');
+			return;
+		}
 		// ...
 	}
 }
 ```
 
-`new PageShowError(url, message, data, action)`:
+The new navigation [takes over](#navigating-before-the-last-navigation-has-finished) from the one which was showing the page,
+so the redirecting page is never shown, and isn't left in history: going back from the page redirected to doesn't return to it.
+`replace()` and `navigate()` behave the same here, as both take the redirecting page's place. Calling `show()` instead shows the
+other page while leaving the redirecting page's URL in the address bar.
 
-| Argument | |
-|---|---|
-| `url` | The URL of the page to show instead |
-| `message` | Optional. Describes the error |
-| `data` | Optional. Data for the page |
-| `action` | Optional. What to do with history. See below |
+This works however the page was reached: by `navigate()`, `replace()`, `show()`, `refresh()`, back, forward or a page load.
 
-| Action | Effect |
-|---|---|
-| `'replace'` | The failing page's entry is replaced by one for the new page, so going back doesn't return to the failing page. Usually what's wanted |
-| `'push'` | An entry is added for the new page after the failing page's |
-| Omitted | The new page is shown in place of the failing one, whose URL stays in the address bar, as with `show()` |
+The page must return after redirecting, as code after `replace()` still runs. If pages keep redirecting, such as a page
+redirecting to itself, the error page is shown after 10 navigations in a row have each taken over from the last.
 
-This works however the page was reached: by `navigate()`, `replace()`, `show()`, `refresh()`, back, forward or a page load. If
-pages keep redirecting, such as a page redirecting to itself, the error page is shown after 10 redirects.
+## Errors
 
-There is currently a defect with `'push'`, which leaves the failing page in history, so Back returns to it and it redirects
-again (A6).
+### Pages which don't exist, or aren't allowed
+
+When what a page shows doesn't exist, such as a thing whose id isn't found, throw a `PageNotFoundError` from `boot()`, `show()`
+or `update()`. The page named by `error404PageName` is shown in its place, as for a URL which doesn't match any route:
+
+```js
+import { PageNotFoundError, PageForbiddenError } from '@trullock/page-manager';
+
+class ViewThingPage {
+	async show(opts) {
+		let thing = await getThing(opts.thingId);
+		if (!thing)
+			throw new PageNotFoundError('Thing not found');
+		if (!thing.canBeSeenBy(currentUser))
+			throw new PageForbiddenError('This thing is private');
+		// ...
+	}
+}
+```
+
+Similarly, `PageForbiddenError` shows the page named by `error403PageName`.
+
+Like a server's error pages, these are shown in place of the page which threw:
+
+- The URL stays in the address bar, so reloading, or coming back to it later, tries again.
+- Nothing is added to history, so going back works as normal.
+- The page is given the error as `opts.error`, and the failing page's route as `opts.route`.
+
+The message is optional. If there's no page with the name given, the error page is shown instead.
+
+### Unknown URLs
+
+A URL which doesn't match any route shows the page named by `error404PageName` in the same way, given a `PageNotFoundError`.
+For unknown URLs, `opts.route.name` is `null`.
 
 ### The error page
 
-If showing a page fails for any other reason, such as an exception in its `boot()`, `show()` or `update()`, the page named by
-`errorPageName` (`'error'` by default) is shown in its place:
+Anything else a page throws from `boot()`, `show()` or `update()` is an error, and the page named by `errorPageName`
+(`'error'` by default) is shown in its place, in the same way:
 
 ```js
 pageManager.registerPage({
@@ -525,18 +559,8 @@ pageManager.registerPage({
 });
 ```
 
-- The URL of the page which failed stays in the address bar, so reloading, or coming back to it later, tries again.
-- The error page is given the error as `opts.error`, and the failing page's route as `opts.route`.
-- The error is also logged with `console.error`.
-- History carries on working as normal, with the error page recorded as what was shown.
-
-If there's no page with that name, or the error page fails too, nothing is shown in place of the failing page.
-
-### Unknown URLs
-
-A URL which doesn't match any route shows the page named by `error404PageName`, leaving the URL in the address bar.
-
-At present, an unknown URL does nothing, or leaves the loading page up on a page load (defect A1). This is to be fixed.
+The error is also logged with `console.error`. If there's no page with that name, or the error page fails too, nothing is shown
+in place of the failing page.
 
 ## Removing history
 
@@ -617,7 +641,8 @@ This is useful for highlighting the current link in a menu, or recording page vi
 | `removeHistory(predicate)` | Removes history entries |
 | `purgeCache()` | Discards cached pages |
 | `printStack()` | Logs the stack to the console, for debugging |
-| `PageShowError` | Thrown by a page to show another page instead |
+| `PageNotFoundError` | Thrown by a page to show the 404 page in its place. `new PageNotFoundError(message)` |
+| `PageForbiddenError` | Thrown by a page to show the 403 page in its place. `new PageForbiddenError(message)` |
 
 ## Testing
 
@@ -693,51 +718,112 @@ app might rely on.
 
 This includes breaking changes, so is intended to be released as 2.0.0.
 
-**Upgrading**
+#### Upgrading from 1.x
 
-- **Router 2.** Page Manager now uses [@trullock/router 2](https://github.com/trullock/node-packages/tree/main/router#changelog),
-  which changes how URLs are matched and built:
-  - **Trailing slashes matter.** `/things/` no longer matches `/things`. Check links and redirects for trailing slashes, and
-    remember links from outside the app, such as in emails.
-  - **Parameters are decoded.** Remove any `decodeURIComponent()` of parameters, or values containing `%` will be decoded
-    twice.
-  - **`getPath()` encodes values.** Don't encode them first. Query values go under `query`, as in
-    `getPath('list', { query: { page: 2 } })`.
-  - **Case matters for caching.** `/things/AbC` and `/things/abc` are now separate pages.
-  - **`hash`, `query` and `__proto__` can't be route parameters.** `registerPage()` throws for routes with them.
-  - **Invalid routes throw**, such as optional parameters other than at the end.
-- **The error page.** When a page fails unexpectedly, the page named by `errorPageName` (`'error'` by default) is now shown,
-  given the error as `opts.error`. Previously the loading page was left up. If the app has a page called `error`, it will be
-  used, so check that it copes with being shown this way. To not have an error page, set `errorPageName` to a name which isn't
-  registered.
-- **`PageShowError` works everywhere.** It's now handled after `replace()`, `show()`, `refresh()`, and `navigate()` after
-  confirming unsaved changes. `replace()` and `show()` now resolve with the page shown, rather than rejecting.
-- **`refresh()` gives the `replace` action.** Previously `opts.event.action` was `undefined` after a refresh. Pages which do
-  something different for `replace`, such as skipping work, now do so on refresh as well. `refresh()` also now returns a promise
-  of the page shown.
+Work through these steps in order. Steps 1 to 5 are needed for the app to work. Step 6 is behaviour to check.
+
+**1. Update the packages**
+
+```
+npm install @trullock/page-manager@2
+```
+
+This brings in [@trullock/router 2](https://github.com/trullock/node-packages/tree/main/router#changelog). If the app also uses
+the router directly, update it to 2 as well. Both need browsers from 2021 onwards: Chrome 93, Firefox 92, Safari 15.4, or later.
+
+**2. Replace `PageShowError`**
+
+`PageShowError` has been removed, and importing it fails, so every use needs changing. Search the app for it:
+
+| Was | Now |
+|---|---|
+| `throw new PageShowError(url, message, data, 'replace')` | `pageManager.replace(url, data); return;` |
+| `throw new PageShowError(url, message, data, 'push')`, to redirect | `pageManager.replace(url, data); return;` |
+| `throw new PageShowError(url, message)`, with no action | `pageManager.show(url, data); return;` |
+| `throw new PageShowError('/error/404', ...)` or similar, for something which doesn't exist | `throw new PageNotFoundError(message)` |
+| `throw new PageShowError('/account/forbidden', ...)` or similar, for something which isn't allowed | `throw new PageForbiddenError(message)` |
+
+Import `PageNotFoundError` and `PageForbiddenError` from `@trullock/page-manager`.
+
+When redirecting, **return straight away** after calling `replace()` or `show()`, as code after it still runs. Wrappers which
+call a page's methods, such as for Vue components, must pass on whatever `boot()` and `show()` throw, unchanged. See
+[Redirecting](#redirecting) and [Errors](#errors).
+
+**3. Register the error pages**
+
+| Page | Name, by default | Needed for |
+|---|---|---|
+| The 404 page | `error-404`, or `error404PageName` | Unknown URLs, and `PageNotFoundError` |
+| The 403 page | `error-403`, or `error403PageName` | `PageForbiddenError`. Optional: without it, the error page is shown |
+| The error page | `error`, or `errorPageName` | Anything else a page throws. Optional: without it, nothing is shown |
+
+These are now shown **in place** of the page which failed, so they no longer have URLs of their own in the address bar. They're
+given the error as `opts.error`, and the failing page's route as `opts.route`. For an unknown URL, `opts.route.name` is `null`.
+
+If the app already has a page named `error`, it's now used as the error page, so check it copes with `opts.error`. To have no
+error page, set `errorPageName` to a name which isn't registered.
+
+**4. Check routes and links**
+
+Router 2 matches and builds URLs differently:
+
+- **Trailing slashes matter.** `/things/` no longer matches `/things`. Check links, redirects and routes, and remember links from
+  outside the app, such as in emails.
+- **Parameters are decoded.** Remove any `decodeURIComponent()` of parameters, or values containing `%` will be decoded twice.
+- **`getPath()` encodes values.** Don't encode them first. Query values go under `query`, as in
+  `getPath('list', { query: { page: 2 } })`.
+- **Some routes are now invalid**, and `registerPage()` throws for them: optional parameters other than at the end of the path,
+  and parameters called `hash`, `query` or `__proto__`.
+- **Case matters for caching.** `/things/AbC` and `/things/abc` are now separate pages.
+
+**5. Check pages which compare the action**
+
+`refresh()` now gives pages the `replace` action. Previously `opts.event.action` was `undefined` after a refresh. Pages which do
+something different for `replace`, such as skipping work, now do so on refresh as well.
+
+**6. Behaviour to check**
+
+These need no changes, but an app might rely on how things used to work:
+
+- **Quick navigations.** A navigation which starts before the last has finished now takes over from it, so the last is never
+  shown. A page's `show()` may be called, and then the page hidden or never shown, if someone moves on quickly. Clicking two
+  links in quick succession leaves one history entry, for the second.
+- **Redirects leave no trace.** A page which redirects isn't left in history, so going back from the page redirected to doesn't
+  return to it.
+- **Redirect loops** show the error page after 10 navigations in a row have taken over from each other. That count includes
+  navigations started by people clicking quickly.
+- **`replace()`, `show()` and `refresh()` return a promise** of the page shown, or of `null` if another navigation took over.
 - **Hash changes made by the browser update the page.** Setting `location.hash`, or a `#fragment` link the app doesn't
-  intercept, now adds an entry, and updates the page with the `push` action, firing `page-manager.url-changed`. Previously it
-  showed the first page that was loaded.
-- **`history.state` is used for every entry.** Page Manager now stores its id in the entries made by page loads too, keeping
-  anything else in `history.state`.
-- **Upgrading mid-session.** Entries made by page loads before the upgrade have no id. Going back to one in a tab which was open
-  during the upgrade is treated as a new entry.
-- **Leaving the app asks.** The browser now prompts before leaving the app with unsaved changes. This depends only on the page's
-  `beforeHide()`: apps which don't set the `beforeHide` option, but have pages with `beforeHide()`, will now get the prompt
-  too. The app's own dialog is no longer opened as the page unloads.
+  intercept, adds an entry and updates the page with the `push` action, firing `page-manager.url-changed`. Previously it showed
+  the first page that was loaded.
 - **Data is restored on page loads.** Data passed to `navigate()` and so on is now restored when its history entry is loaded
-  again: by reloading, or returning to it across a page load. Previously the page got none. Only data which survives
-  conversion to JSON is restored, so pages given dates, functions or class instances should expect them to be missing or
-  changed after a reload.
-- **Redirect loops.** A page which keeps redirecting now shows the error page after 10 redirects, rather than looping forever.
+  again: by reloading, or returning to it across a page load. Only data which survives conversion to JSON is restored, so pages
+  given dates, functions or class instances should expect them to be missing or changed after a reload.
+- **Leaving the app asks.** The browser now prompts before leaving the app when the current page's `beforeHide()` returns a
+  message, whether or not the `beforeHide` option is set. The app's own dialog is no longer opened as the page unloads.
+- **`history.state` is used for every entry.** Page Manager stores its id in every history entry, under `uid`, keeping anything
+  else there.
+- **Tabs open during the upgrade.** Entries made by page loads before the upgrade have no id, so going back to one is treated as
+  a new entry. This only affects tabs which were open at the time.
+
+#### Upgrading from before 1.0
+
+Changes before 1.0 weren't recorded. From the 0.14 source, as well as everything above:
+
+- `registerPage(name, route, pageClass)` became `registerPage({ name, route, pageClass, loadMarkup })`. Several routes for one
+  page are now given as `namedRoutes`.
+- The `fetchPath` and `fetchPageTemplate` options were replaced by each page's `loadMarkup`.
+- Settings kept as static properties of page classes, such as whether a page needs signing in, now go in `registerPage()`'s
+  `extra` option. `pageInterrupt` is given `routeResult.data.extra`, rather than `route.pageClass`.
+- `routeResult.routeName` became `routeResult.name`.
+- The `pages` export was removed.
 
 **Fixed**
 
 - Removing history, or collapsing entries with `replace()`, after a reload no longer throws and breaks history (A5)
 - The loading page is no longer left up after an unexpected error (A14)
 - Going back through a page which failed, or navigating after a page failed to load, no longer throws (E7, E8)
-- Navigating after `show()`, or after a `PageShowError` with no action, hides the page which was shown, rather than leaving it
-  visible alongside the next (A7)
+- Navigating after `show()` hides the page which was shown, rather than leaving it visible alongside the next (A7)
 - Navigating to just a hash, such as `navigate('#notes')`, when the URL already has one, goes to the URL with the new hash,
   rather than dropping both (A10)
 - `refresh()` gives pages a proper event, and doesn't change history, even when the entry before has the same URL (A9)
@@ -749,6 +835,11 @@ This includes breaking changes, so is intended to be released as 2.0.0.
 - Going forward after replacing an entry that isn't the last moves forward, rather than being treated as going back, and asks
   first if the page has unsaved changes (A3)
 - The browser asks before leaving the app with unsaved changes (A15)
+- An unknown URL shows the 404 page, rather than doing nothing, or leaving the loading page up on a page load (A1, B8)
+- Pressing Back or Forward, or clicking links, in quick succession shows the right page, and only that page (A4)
+- Going back from a page redirected to by `navigate()` no longer returns to the redirecting page (A6)
+- Redirecting works from `replace()`, `show()`, `refresh()` and after confirming unsaved changes (B10)
+- A page being loaded by two navigations at once is only made once (A4)
 
 ### Earlier versions
 

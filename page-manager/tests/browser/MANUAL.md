@@ -28,16 +28,16 @@ Tests marked **known to fail** are for defects which existed when they were writ
 
 ## Contents
 
-- [Basics](#basics) (13, 4 known to fail)
+- [Basics](#basics) (13)
 - [Back and forward](#back-and-forward) (4)
 - [Replacing](#replacing) (8)
 - [Staying on the same page](#staying-on-the-same-page) (21)
 - [Reloading and page loads](#reloading-and-page-loads) (17)
-- [Pages which fail](#pages-which-fail) (23, 2 known to fail)
+- [Redirects and failures](#redirects-and-failures) (33, 1 known to fail)
 - [Unsaved changes](#unsaved-changes) (23, 2 known to fail)
 - [Signing in](#signing-in) (12)
 - [Removing history](#removing-history) (13, 4 known to fail)
-- [Doing things in quick succession](#doing-things-in-quick-succession) (10, 8 known to fail)
+- [Doing things in quick succession](#doing-things-in-quick-succession) (10)
 - [Caching](#caching) (7, 3 known to fail)
 - [Parameters](#parameters) (8, 2 known to fail)
 - [Data passed to pages](#data-passed-to-pages) (11, 1 known to fail)
@@ -207,8 +207,6 @@ Links call `navigate()`, but apps also call it directly, e.g. after saving a for
 
 ### A1: An unknown URL shows the 404 page
 
-**Known to fail.**
-
 Following a link to a URL with no route should show the page named by `error404PageName`, leaving the requested URL in the address bar.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -225,11 +223,7 @@ Following a link to a URL with no route should show the page named by `error404P
    - **Stack** is `>/a  /nowhere` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Nothing. The page and address bar stay at `/a`, and the console shows "Cannot access 'url' before initialization". The code which handles unknown URLs declares a variable called `url`, hiding the one it goes on to log.
-
 ### A1-load: Loading an unknown URL shows the 404 page
-
-**Known to fail.**
 
 The same as A1, for someone arriving by a bad link from elsewhere.
 
@@ -246,11 +240,7 @@ The same as A1, for someone arriving by a bad link from elsewhere.
    - **Stack** is `/nowhere  >/a` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** The loading page stays up forever, for the same reason as A1.
-
 ### A1-slash: A trailing slash is a different, unknown, URL
-
-**Known to fail.**
 
 Since router 2, `/a/` isn't `/a`. With no route of its own it should show the 404 page.
 
@@ -262,11 +252,7 @@ Since router 2, `/a/` isn't `/a`. With no route of its own it should show the 40
    - **Stack** is `/b  >/a/` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Nothing happens, as in A1.
-
 ### B8: Two unknown URLs in a row both show the 404 page
-
-**Known to fail.**
 
 Both use the same page, but they're different URLs, so the 404 page should be hidden and shown again, as it would be for any other pair of URLs.
 
@@ -280,8 +266,6 @@ Both use the same page, but they're different URLs, so the 404 page should be hi
    - **Stack** is `/b  /nowhere  >/a/` (`>` marks the current entry)
    - **Log** is `hide error-404`, `show error-404 (push)`
    - **Errors** is empty
-
-**What happened instead:** Nothing happens, as in A1. Once that's fixed, the second is expected to be treated as the same page, and get `update` instead.
 
 ## Back and forward
 
@@ -1394,13 +1378,13 @@ All of the URL should survive.
    - **Params** includes `id: "1"`, `x: "1"`, `hash: "one"`
    - **Errors** is empty
 
-## Pages which fail
+## Redirects and failures
 
-A page's `show` can throw a `PageShowError` to show another page instead, such as when it doesn't exist or isn't allowed. Other errors are unexpected.
+A page can redirect, by calling `replace()`, `navigate()` or `show()` from its `boot()` or `show()`, then returning. The test app's `fail-` pages do. A page can also throw a `PageNotFoundError` or `PageForbiddenError` to show the 404 or 403 page in its place, and anything else it throws shows the error page.
 
-### E1: Redirecting by replace
+### E1: Redirecting by replace()
 
-The failing page's entry becomes one for the page shown instead.
+A page which calls `replace()` from `show()` is never shown: its entry becomes one for the page it redirects to.
 
 1. Open a **new tab** (so that it has no history) and go to `/b`.
 2. In **Links**, click `/fail-replace-a`.
@@ -1416,7 +1400,7 @@ The failing page's entry becomes one for the page shown instead.
    - **Stack** is `>/b  /a` (`>` marks the current entry)
    - **Errors** is empty
 
-### E2: Redirecting by replace, on a page load
+### E2: Redirecting by replace(), on a page load
 
 Someone might arrive at the failing page directly.
 
@@ -1427,7 +1411,7 @@ Someone might arrive at the failing page directly.
    - **Stack** is `>/a` (`>` marks the current entry)
    - **Errors** is empty
 
-### E3: Redirecting by replace, on a page load with history
+### E3: Redirecting by replace(), on a page load with history
 
 As E2, with entries before it.
 
@@ -1446,7 +1430,7 @@ As E2, with entries before it.
    - **Stack** is `/c  >/b  /a` (`>` marks the current entry)
    - **Errors** is empty
 
-### E4: Redirecting by replace, to the previous page
+### E4: Redirecting by replace(), to the previous page
 
 It would leave two neighbouring entries for that page, so they're collapsed (see R4).
 
@@ -1466,7 +1450,7 @@ It would leave two neighbouring entries for that page, so they're collapsed (see
    - **Stack** is `>/b  /a` (`>` marks the current entry)
    - **Errors** is empty
 
-### B5: Redirecting by replace, to the first page
+### B5: Redirecting by replace(), to the first page
 
 **Known to fail.**
 
@@ -1495,21 +1479,19 @@ As E4, where collapsing leaves just one entry. Both real apps redirect to `/` th
 
 **What happened instead:** There are two copies of the root page in the DOM, and the entry left ahead is incomplete, so the stack can't be printed.
 
-### E5: Redirecting by push shows the other page
+### E5: Redirecting by navigate() reuses the entry
 
-One of the real apps pushes its "forbidden" and "not found" pages.
+A page which calls `navigate()` from `show()` is never shown, so its entry is reused, as for `replace()`. Otherwise going back would return to it, and it would redirect again.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/fail-push`.
 3. **Check that:**
    - the address bar shows `/forbidden`
    - **Visible pages** is only `forbidden`, and that's the page you see
-   - the **Stack** entry marked `>` is the same as the address bar
+   - **Stack** is `/a  >/forbidden` (`>` marks the current entry)
    - **Errors** is empty
 
-### A6: Back from a page redirected to by push
-
-**Known to fail.**
+### A6: Back from a page redirected to by navigate()
 
 You should be able to get back to where you were.
 
@@ -1522,11 +1504,9 @@ You should be able to get back to where you were.
    - the **Stack** entry marked `>` is the same as the address bar
    - **Errors** is empty
 
-**What happened instead:** You never can. The failing page is left in history, so Back tries it again, and it pushes the error page again.
+### E6: Redirecting by show() shows the other page in place
 
-### E6: Redirecting with no action shows the other page in place
-
-The URL of the failing page stays in the address bar, as with `show()`.
+A page which calls `show()` from `show()` leaves its URL in the address bar.
 
 1. Open a **new tab** (so that it has no history) and go to `/b`.
 2. In **Links**, click `/fail-show`.
@@ -1536,7 +1516,7 @@ The URL of the failing page stays in the address bar, as with `show()`.
    - **Stack** is `/b  >/fail-show` (`>` marks the current entry)
    - **Errors** is empty
 
-### A7: Navigating on from a page redirected to with no action
+### A7: Navigating on from a page redirected to by show()
 
 The page which is actually visible is the one to hide.
 
@@ -1563,7 +1543,7 @@ The page which is actually visible is the one to hide.
 
 ### B10: replace() to a page which redirects
 
-A `PageShowError` should be handled however you get to the page.
+A redirect should work however you get to the page.
 
 1. Open a **new tab** (so that it has no history) and go to `/b`.
 2. In **Links**, click `/c`.
@@ -1602,7 +1582,7 @@ As B10. Navigating after confirming is a separate path through the code.
 
 ### A14: An unexpected error shows the error page
 
-A page whose `show` throws something other than a `PageShowError` is replaced by the page named by `errorPageName` (by default "error"), which is given the error. The requested URL stays in the address bar, so that reloading tries again.
+A page whose `show` throws an error is replaced by the page named by `errorPageName` (by default "error"), which is given the error. The requested URL stays in the address bar, so that reloading tries again.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/crash`.
@@ -1640,7 +1620,7 @@ As A14, when arriving directly.
 
 ### A14-update: An unexpected error updating the current page shows the error page
 
-As A14, for a page which fails when its query changes. The page should be hidden, as the error page is shown in its place.
+As A14, for a page which fails when its query changes. The page should be hidden, as the error page is shown in its place. Going back shows the page afresh, rather than updating it, which here works.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/crash-update`.
@@ -1654,9 +1634,8 @@ As A14, for a page which fails when its query changes. The page should be hidden
 5. Press the browser's **Back** button.
 6. **Check that:**
    - the address bar shows `/crash-update`
-   - **Visible pages** is only `error`, and that's the page you see
+   - **Visible pages** is only `crash-update`, and that's the page you see
    - **Stack** is `/a  >/crash-update  /crash-update?x=1` (`>` marks the current entry)
-   - **Error** is `crash in update`
    - **Errors** is empty
 
 ### A14-replace: An unexpected error from replace() shows the error page
@@ -1675,7 +1654,7 @@ As A14, for a replaced entry.
 
 ### A14-redirect: A redirect to a page which fails shows the error page
 
-The page a `PageShowError` redirects to can itself fail.
+The page redirected to can itself fail.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/fail-to-crash`.
@@ -1688,7 +1667,7 @@ The page a `PageShowError` redirects to can itself fail.
 
 ### A14-loop: A page which redirects to itself shows the error page
 
-Rather than going round in circles forever.
+Rather than going round in circles forever. After 10 navigations, each taking over from the last before it finished, it gives up.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/loop`.
@@ -1696,7 +1675,7 @@ Rather than going round in circles forever.
    - the address bar shows `/loop`
    - **Visible pages** is only `error`, and that's the page you see
    - **Stack** is `/a  >/loop` (`>` marks the current entry)
-   - **Error** is `Failed`
+   - **Error** is `Too many redirects, ending at '/loop'`
    - **Errors** is empty
 
 ### E9: Reloading the error page tries again
@@ -1774,6 +1753,179 @@ As E7, when arriving directly.
    - the address bar shows `/crash`
    - **Visible pages** is only `error`, and that's the page you see
    - **Stack** is `>/crash  /b` (`>` marks the current entry)
+   - **Errors** is empty
+
+### E11: Redirecting from boot()
+
+A page may know it has to redirect before it's first shown.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Links**, click `/redirect-boot`.
+3. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/b  >/a` (`>` marks the current entry)
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /a` (`>` marks the current entry)
+   - **Errors** is empty
+
+### E12: Redirecting from boot(), on a page load
+
+As E11, arriving directly.
+
+1. Open a **new tab** (so that it has no history) and go to `/redirect-boot`.
+2. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a` (`>` marks the current entry)
+   - **Errors** is empty
+
+### NF1: PageNotFoundError shows the 404 page in place
+
+For a page whose data doesn't exist. The URL stays in the address bar, as a server's 404 page would, and nothing extra is added to history, so going back works as normal. The 404 page is given the error.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/missing`.
+3. **Check that:**
+   - the address bar shows `/missing`
+   - **Visible pages** is only `error-404`, and that's the page you see
+   - **Stack** is `/a  >/missing` (`>` marks the current entry)
+   - **Error** is `Thing not found`
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /missing` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Forward** button.
+7. **Check that:**
+   - the address bar shows `/missing`
+   - **Visible pages** is only `error-404`, and that's the page you see
+   - **Stack** is `/a  >/missing` (`>` marks the current entry)
+   - **Error** is `Thing not found`
+   - **Errors** is empty
+
+### NF2: PageNotFoundError from boot()
+
+As NF1, where the page found out in `boot()`.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/missing-boot`.
+3. **Check that:**
+   - the address bar shows `/missing-boot`
+   - **Visible pages** is only `error-404`, and that's the page you see
+   - **Stack** is `/a  >/missing-boot` (`>` marks the current entry)
+   - **Error** is `Thing not found in boot`
+   - **Errors** is empty
+
+### NF3: PageNotFoundError on a page load
+
+As NF1, arriving directly.
+
+1. Open a **new tab** (so that it has no history) and go to `/missing`.
+2. **Check that:**
+   - the address bar shows `/missing`
+   - **Visible pages** is only `error-404`, and that's the page you see
+   - **Stack** is `>/missing` (`>` marks the current entry)
+   - **Error** is `Thing not found`
+   - **Errors** is empty
+3. In **Links**, click `/b`.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/missing  >/b` (`>` marks the current entry)
+   - **Errors** is empty
+
+### NF4: An unknown URL gives the 404 page an error
+
+The 404 page shows for unknown URLs and `PageNotFoundError` alike, so is given an error either way.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/nowhere`.
+3. **Check that:**
+   - the address bar shows `/nowhere`
+   - **Visible pages** is only `error-404`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Error** is `Can't find page: '/nowhere'`
+   - **Errors** is empty
+
+### FB1: PageForbiddenError shows the 403 page in place
+
+As NF1, for a page which isn't allowed.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/denied`.
+3. **Check that:**
+   - the address bar shows `/denied`
+   - **Visible pages** is only `error-403`, and that's the page you see
+   - **Stack** is `/a  >/denied` (`>` marks the current entry)
+   - **Error** is `Not yours`
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /denied` (`>` marks the current entry)
+   - **Errors** is empty
+
+### NF5: Going from the 404 page to another page which isn't found
+
+Both use the 404 page, which is shown again with the new error.
+
+1. Open a **new tab** (so that it has no history) and go to `/missing`.
+2. In **Links**, click `/nowhere`.
+3. **Check that:**
+   - the address bar shows `/nowhere`
+   - **Visible pages** is only `error-404`, and that's the page you see
+   - **Stack** is `/missing  >/nowhere` (`>` marks the current entry)
+   - **Error** is `Can't find page: '/nowhere'`
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/missing`
+   - **Visible pages** is only `error-404`, and that's the page you see
+   - **Stack** is `>/missing  /nowhere` (`>` marks the current entry)
+   - **Error** is `Thing not found`
+   - **Errors** is empty
+
+### E13: Redirecting by navigate() from a page shown by replace()
+
+The redirect takes the place of the replaced page, so replaces the entry too.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Commands**, type `/fail-push` into the box and click **replace(value)**.
+4. **Check that:**
+   - the address bar shows `/forbidden`
+   - **Visible pages** is only `forbidden`, and that's the page you see
+   - **Stack** is `/a  >/forbidden` (`>` marks the current entry)
+   - **Errors** is empty
+
+### E14: Redirecting from a page reached by going back
+
+The browser has already moved to the entry, so a redirect by `replace()` replaces it.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **signed in**.
+3. In **Links**, click `/b`.
+4. In **Links**, click `/c`.
+5. Hold down the browser's **Back** button and choose the entry **2 places** back.
+6. In **Commands**, type `/fail-replace-a` into the box and click **replace(value)**.
+7. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Forward** button.
+9. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
    - **Errors** is empty
 
 ## Unsaved changes
@@ -2750,8 +2902,6 @@ Pages can take a while to load and hide, and people don't wait. Whatever happens
 
 ### A4: Two quick presses of Back
 
-**Known to fail.**
-
 Probably the commonest case.
 
 1. Open a **new tab** (so that it has no history) and go to `/slow1`.
@@ -2767,11 +2917,7 @@ Probably the commonest case.
    - **Stack** is `>/slow1  /slow2  /slow3` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Two pages are visible, and the stack pointer is -1. The second move is worked out before the pointer has moved for the first.
-
 ### A4-forward: Two quick presses of Forward
-
-**Known to fail.**
 
 As A4, in the other direction.
 
@@ -2789,11 +2935,7 @@ As A4, in the other direction.
    - **Stack** is `/slow1  /slow2  >/slow3` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Two pages are visible, and the stack pointer is beyond the end.
-
 ### A4-back-forward: Back then quickly Forward
-
-**Known to fail.**
 
 Such as changing your mind. You should end up where you started.
 
@@ -2811,11 +2953,7 @@ Such as changing your mind. You should end up where you started.
    - **Stack** is `/slow1  >/slow2  /slow3` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Page slow1 is visible and the stack pointer is at `/slow1`, but the address bar is at `/slow2`.
-
 ### A4-links: Two different links in quick succession
-
-**Known to fail.**
 
 The last one clicked should be the one shown.
 
@@ -2830,11 +2968,7 @@ The last one clicked should be the one shown.
    - the **Stack** entry marked `>` is the same as the address bar
    - **Errors** is empty
 
-**What happened instead:** Both pages are visible.
-
 ### A4-same: The same link twice in quick succession
-
-**Known to fail.**
 
 A double click, on a page which hasn't been loaded before. It should only be made once.
 
@@ -2851,11 +2985,7 @@ A double click, on a page which hasn't been loaded before. It should only be mad
    - **Markup loads** has `"slow-load": 1`
    - **Errors** is empty
 
-**What happened instead:** Two copies of the page are made, and both are visible.
-
 ### A4-link-back: A link then quickly Back
-
-**Known to fail.**
 
 Whether or not the link counts, the address bar and page should agree.
 
@@ -2870,11 +3000,7 @@ Whether or not the link counts, the address bar and page should agree.
    - there's exactly one page in **Visible pages**, and it's the one named in the address bar
    - **Errors** is empty
 
-**What happened instead:** Pages a and b are both visible, the address bar is at `/b`, and the stack pointer at `/slow1`.
-
 ### A4-back-link: Back then quickly a link
-
-**Known to fail.**
 
 The link was last, so should be the one shown.
 
@@ -2891,11 +3017,7 @@ The link was last, so should be the one shown.
    - **Stack** is `/a  /slow1  >/c` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Pages slow1 and c are both visible.
-
 ### A4-leave: A slow page, left before it has loaded
-
-**Known to fail.**
 
 It shouldn't appear once it does load.
 
@@ -2909,8 +3031,6 @@ It shouldn't appear once it does load.
    - **Visible pages** is only `b`, and that's the page you see
    - the **Stack** entry marked `>` is the same as the address bar
    - **Errors** is empty
-
-**What happened instead:** The slow page appears alongside b once it has loaded, and the address bar changes to it.
 
 ### A4-replace: Two quick replaces
 
