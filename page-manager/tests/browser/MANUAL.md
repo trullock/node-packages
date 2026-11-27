@@ -40,7 +40,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Doing things in quick succession](#doing-things-in-quick-succession) (10)
 - [Caching](#caching) (7, 3 known to fail)
 - [Parameters](#parameters) (9, 3 known to fail)
-- [Data passed to pages](#data-passed-to-pages) (12, 2 known to fail)
+- [Data passed to pages](#data-passed-to-pages) (13)
 
 ## Basics
 
@@ -3387,7 +3387,7 @@ Its other values are encoded, and a URL given to `navigate()` should be what the
 
 ## Data passed to pages
 
-Data passed to `navigate()`, `replace()` and so on belongs to that showing of the page, as the URL's parameters do. It's kept with the history entry, including across page loads, and a new navigation, even to the same URL, has its own. In the test app, the **navigate(value, { some: 'data' })** button passes data, and **Data (some)** shows what the page was given.
+Data passed to `navigate()`, `replace()` and so on belongs to that showing of the page, as the URL's parameters do. It's kept with the history entry, including across page loads, and a new navigation, even to the same URL, has its own. It must be JSON, so that it can be kept across page loads. In the test app, the **navigate(value, { some: 'data' })** button passes data, and **Data (some)** shows what the page was given.
 
 ### D1: Data passed to navigate() reaches the page
 
@@ -3570,58 +3570,64 @@ As D3, for data which reached the goal after signing in (see G9).
    - **Data (some)** is `data`
    - **Errors** is empty
 
-### B12: Data which isn't JSON is kept when reloading
+### D11: Data which isn't JSON is refused
 
-**Known to fail.**
-
-Data can be any value, such as a date. It's kept as it is when going back and forward, so should be after a reload too.
+A date, for example, would come back from a page load as a string, so `navigate()` refuses it straight away, where the mistake is, rather than the page finding out later.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Commands**, type `/b` into the box and click **navigate(value, { when: new Date() })**.
 3. **Check that:**
-   - the address bar shows `/b`
-   - **Visible pages** is only `b`, and that's the page you see
-   - the **Stack** entry marked `>` is the same as the address bar
-   - **Data (when)** is `Date`
-   - **Errors** is empty
-4. In **Links**, click `/c`.
-5. Press the browser's **Back** button.
-6. **Check that:**
-   - the address bar shows `/b`
-   - **Visible pages** is only `b`, and that's the page you see
-   - the **Stack** entry marked `>` is the same as the address bar
-   - **Data (when)** is `Date`
-   - **Errors** is empty
-7. Press the browser's **Reload** button (F5).
-8. **Check that:**
-   - the address bar shows `/b`
-   - **Visible pages** is only `b`, and that's the page you see
-   - the **Stack** entry marked `>` is the same as the address bar
-   - **Data (when)** is `Date`
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a` (`>` marks the current entry)
+   - **Refused** says `data.when is a Date`
    - **Errors** is empty
 
-**What happened instead:** It comes back as a string. Across page loads, data is restored from JSON, which has no dates.
+### D12: Data which refers to itself is refused, and history carries on
 
-### A17: Data which can't be stored doesn't lose history
-
-**Known to fail.**
-
-Data can be anything, including objects which refer to themselves, as some database objects do. If it can't be stored for page loads, the rest of history still should be.
+Such data can't be stored at all. Before it was refused, it stopped the whole stack being stored, so a reload forgot every other entry.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
-2. In **Commands**, type `/b` into the box and click **navigate(value, data which refers to itself)**.
-3. In **Links**, click `/c`.
-4. Press the browser's **Reload** button (F5).
-5. **Check that:**
+2. In **Links**, click `/b`.
+3. In **Commands**, type `/c` into the box and click **navigate(value, data which refers to itself)**.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **Refused** says `data.self is the object it's in`
+   - **Errors** is empty
+5. In **Links**, click `/c`.
+6. Press the browser's **Reload** button (F5).
+7. **Check that:**
    - the address bar shows `/c`
    - **Visible pages** is only `c`, and that's the page you see
    - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
    - **Errors** is empty
-6. Press the browser's **Back** button.
-7. **Check that:**
+8. Press the browser's **Back** button.
+9. **Check that:**
    - the address bar shows `/b`
    - **Visible pages** is only `b`, and that's the page you see
    - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** The stack isn't stored at all, so after a reload page manager has forgotten everything else. Going back then changes the URL but not the page.
+### D13: A page adding data which can't be stored doesn't lose history
+
+A page can add anything to the data it's given, which Page Manager can't check. That data is left out when storing, rather than everything being lost.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, { some: 'data' })**.
+3. Click **page adds data which refers to itself**.
+4. In **Links**, click `/c`.
+5. Press the browser's **Reload** button (F5).
+6. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Data (some)** is `data`
+   - **Errors** is empty

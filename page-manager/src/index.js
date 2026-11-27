@@ -810,19 +810,87 @@ export async function ready()
 	
 	if(storageAvailable())
 	{
-		window.addEventListener("beforeunload", () => {
-
-			let stackToSerialize = stack.map(s => ({
-				uid: s.uid,
-				data: s.data
-			}));
-			let stackToStore = {
-				stack: stackToSerialize,
-				stackPointer
-			}
-			window.sessionStorage.setItem('stack', JSON.stringify(stackToStore));
-		});
+		window.addEventListener("beforeunload", storeStack);
 	}
+}
+
+// Keeps the stack for the next page load. History entries can only be read one at a time, as they're visited, so session
+// storage is the only place to keep the whole of it
+function storeStack()
+{
+	let stackToStore = {
+		stack: stack.map(s => ({ uid: s.uid, data: storable(s.data) })),
+		stackPointer
+	};
+
+	try
+	{
+		window.sessionStorage.setItem('stack', JSON.stringify(stackToStore));
+	}
+	catch(e)
+	{
+		// such as being out of space. History then works only until the next page load
+		console.error(e);
+	}
+}
+
+// Data passed with a navigation is checked when it's passed (checkData), but a page could add anything to the data it's given.
+// Whatever can't be stored is left out, rather than losing the whole stack
+function storable(data)
+{
+	try
+	{
+		JSON.stringify(data);
+		return data;
+	}
+	catch(e)
+	{
+		let kept = {};
+		for (let key in data)
+		{
+			try
+			{
+				JSON.stringify(data[key]);
+				kept[key] = data[key];
+			}
+			catch(e) { }
+		}
+		return kept;
+	}
+}
+
+// Data passed with a navigation belongs to its history entry, which is kept across page loads as JSON. So it must be JSON:
+// strings, finite numbers, booleans, null, and arrays and plain objects of them. Undefined values are allowed, as absent.
+// Anything else would come back changed or not at all, so is refused straight away, where the mistake is.
+function checkData(data, method)
+{
+	let fail = (path, what) => {
+		throw new TypeError(`Data passed to ${method}() must be JSON, but ${path} is ${what}. Pass strings, numbers, booleans, null, and arrays and plain objects of them.`);
+	};
+
+	let check = (value, path, ancestors) => {
+		if (value === null || value === undefined || typeof value == 'string' || typeof value == 'boolean')
+			return;
+		if (typeof value == 'number')
+			return Number.isFinite(value) ? undefined : fail(path, String(value));
+		if (typeof value != 'object')
+			return fail(path, `a ${typeof value}`);
+
+		let proto = Object.getPrototypeOf(value);
+		if (!Array.isArray(value) && proto !== Object.prototype && proto !== null)
+			fail(path, `a ${value.constructor?.name || 'class instance'}`);
+		if (ancestors.includes(value))
+			fail(path, 'the object it\'s in, which can\'t be stored');
+
+		for (let key of Object.keys(value))
+			check(value[key], Array.isArray(value) ? `${path}[${key}]` : `${path}.${key}`, [...ancestors, value]);
+	};
+
+	// page manager adds the route, event and parameters to it
+	if (data != null && (typeof data != 'object' || Array.isArray(data)))
+		fail('data', 'not an object');
+
+	check(data, 'data', []);
 }
 
 function expandOnlyHash(url)
@@ -839,6 +907,7 @@ function expandOnlyHash(url)
 
 export function navigate(url, data, checkBeforeHide = true) {
 
+	checkData(data, 'navigate');
 	url = expandOnlyHash(url);
 
 	if (checkBeforeHide === true && options.beforeHide && visible?.page.beforeHide) {
@@ -857,15 +926,18 @@ export function navigate(url, data, checkBeforeHide = true) {
 }
 
 export function replace(url, data) {
+	checkData(data, 'replace');
 	url = expandOnlyHash(url);
 	return go(url, data, { action: 'replace', distance: 0 });
 }
 
 export function show(url, data) {
+	checkData(data, 'show');
 	return go(url, data, { action: 'show', distance: 0 });
 }
 
 export function back(data, checkBeforeHide) {
+	checkData(data, 'back');
 	backData = data || {};
 	handlingBeforeHide = checkBeforeHide === false ? 'ignore' : false;
 	history.go(-1);

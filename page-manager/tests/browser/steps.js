@@ -64,6 +64,7 @@ export const purge = button('purge', 'purgeCache()');
 export const plainHashLink = button('nativeLink', 'plain #section link');
 export const signIn = () => step('On the sign-in page, click **Sign in**.', t => clickButton(t, 'signIn'));
 export const clearLog = button('clear', 'Clear log');
+export const pollute = button('pollute', 'page adds data which refers to itself');
 
 export const setting = (name, on) => step(
 	`In **Settings**, ${on ? 'tick' : 'untick'} **${{ signedIn: 'signed in', unsaved: 'unsaved changes', noCache: 'prevent back/forward cache', noErrorPage: 'no error page' }[name]}**.`,
@@ -95,6 +96,7 @@ export const pause = ms => step(`Wait about ${ms / 1000} seconds.`, t => t.page.
 // stack: array of urls, with the current one starting with ">"
 // params: some of the visible page's params
 // error: the error message shown by the error page
+// refused: text in an error thrown by a page manager function the panel called
 // some: the page's data.some, as passed by navigateWithData
 // when: the kind of thing the page's data.when is, as passed by navigateWithDate
 // calls: page methods called since the log was last cleared
@@ -119,6 +121,7 @@ export function expect(expected)
 	if ('params' in expected) say(`**Params** includes ${Object.entries(expected.params).map(([k, v]) => `\`${k}: ${JSON.stringify(v)}\``).join(', ')}`);
 	if ('some' in expected) say(expected.some === null ? '**Data (some)** is `null`' : `**Data (some)** is \`${expected.some}\``);
 	if ('when' in expected) say(`**Data (when)** is \`${expected.when}\``);
+	if ('refused' in expected) say(`**Refused** says \`${expected.refused}\``);
 	if ('error' in expected) say(`**Error** is \`${expected.error}\``);
 	if ('boot' in expected) say(`**Booted** says \`booted for ${expected.boot}\``);
 	if ('calls' in expected) say(`**Log** is ${expected.calls.length ? expected.calls.map(c => `\`${c}\``).join(', ') : 'empty'}`);
@@ -162,6 +165,7 @@ export function expect(expected)
 				for (let [key, value] of Object.entries(expected.params || {})) check(`Param ${key}`, s.params?.[key], value);
 				if ('some' in expected) check('Data (some)', s.some, expected.some);
 				if ('when' in expected) check('Data (when)', s.when, expected.when);
+				if ('refused' in expected) check('Refused', s.refused.some(r => r.includes(expected.refused)) ? expected.refused : s.refused.join(' | '), expected.refused);
 				if ('error' in expected) check('Error', s.error, expected.error);
 				if ('boot' in expected) check('Booted', s.boot, 'booted for ' + expected.boot);
 				if ('calls' in expected) check('Log', s.log, expected.calls);

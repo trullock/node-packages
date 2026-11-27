@@ -154,7 +154,10 @@ one frame survives, the leftover entry becomes a default-page frame ahead of the
 
 ## Hard loads and bfcache
 
-`beforeunload` stores the stack in `sessionStorage` **without page instances**. `loadStack` restores it and
+`beforeunload` stores the stack in `sessionStorage` **without page instances** (`storeStack`). Session storage is needed, as
+history entries can only be read one at a time, as they're visited, but Back and Forward, collapsing and `removeHistory` need
+them all. Data passed with navigations is checked to be JSON when it's passed (`checkData`), and anything a page adds to its
+data which can't be stored is left out (`storable`), so storing can't fail and lose the stack. `loadStack` restores it and
 aligns the pointer with `history.state.uid`. With null state, which since entries are tagged only happens for entries from
 before an upgrade, it guesses pointer + 1 after bfcache.
 A restored frame has no `page` until it is next shown, except when bfcache kept the old instances.
@@ -210,7 +213,6 @@ fails until it's fixed, except B11, which is a documented limitation (see test U
 |---|---|---|---|
 | A8 | Params are copied over Page Manager's own data, in the same object | `?event=x`: `originalEvent` is never set, so `printStack` throws. `?scrollY=400`: the page starts scrolled down. `route` and `error` are overwritten the other way, hiding the params | Yes |
 | A16 | A page which redirects by `show()` during the first page load: `handleHistoryAction` sets `stack[stackPointer].page` with no stack yet | Load `/fail-show`: an uncaught error, and history doesn't work after it | Yes |
-| A17 | Storing the stack on `beforeunload` throws for data `JSON.stringify` can't handle, such as objects which refer to themselves, or `BigInt`s | `navigate(url, data)` with such data, then reload: everything but the current entry is forgotten, and Back changes the URL but not the page (see B9). One of the apps passes database objects as data | Yes |
 | A18 | `page-manager.url-changed` fires for a page which redirects from `show()`, as its history entry is made before it's shown | Analytics record a view of a page nobody saw | Yes |
 
 ### B: less likely
@@ -224,16 +226,9 @@ fails until it's fixed, except B11, which is a documented limitation (see test U
 | B5 | The entry-1 workaround leaves a frame with no `event` or `originalEvent` | `/`, then a page redirecting to `/` by `replace`, or removing all but the current entry: `printStack` throws | Yes |
 | B6 | `handleHistoryAction` isn't awaited by `showRoute` | A collapse (`modifyHistory`) races `show`. No visible harm found | Read |
 | B7 | `purgeCache` removes the loading page and pages still in use | Nothing is visible, and the next navigation shows the error page | Yes |
-| B9 | A `popstate` for a uid missing from the stack is ignored | The URL changes but the page doesn't. Seen after A17 | Yes |
+| B9 | A `popstate` for a uid missing from the stack is ignored | The URL changes but the page doesn't. Only if the stack was lost, such as when session storage is full or unavailable | Read |
 | B11 | `replace()` and `refresh()` don't check `beforeHide` | Documented limitation | Yes |
-| B12 | Data passed with a navigation is restored across page loads from JSON in `sessionStorage`, so only JSON-safe values survive | `navigate(url, { when: new Date() })`, reload: `when` is a string. Functions and class instances are lost | Yes |
 | B13 | `getPath()` appends `values.hash` unencoded, although it encodes everything else | `getPath('item', { id: 1, hash: 'a b' })` gives `/item/1#a b`, so the entry's URL differs from the address bar's `#a%20b` | Yes |
-
-A17 and B12 could both be fixed by keeping each entry's data in its own `history.state`, rather than in the stack stored in
-`sessionStorage`. History state is stored by structured clone, which keeps `Date`, `Map`, `Set`, typed arrays, objects which
-refer to themselves and so on. Class instances would still lose their class, and functions can't be stored at all:
-`replaceState` throws for them, so they'd need leaving out. History state also has a size limit, in Firefox for example, so
-large data might not fit. Whatever can't be stored should be left out, rather than losing everything.
 
 ## Testing
 

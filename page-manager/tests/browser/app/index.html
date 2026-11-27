@@ -32,6 +32,7 @@
 			<button data-do="navigateWithData">navigate(value, { some: 'data' })</button>
 			<button data-do="navigateWithDate">navigate(value, { when: new Date() })</button>
 			<button data-do="navigateWithCycle">navigate(value, data which refers to itself)</button>
+			<button data-do="pollute">page adds data which refers to itself</button>
 			<button data-do="navigateToItemHash">navigate(getPath('item', { id: 1, hash: value }))</button>
 			<button data-do="replace">replace(value)</button>
 			<button data-do="show">show(value)</button>
@@ -55,6 +56,7 @@
 		<fieldset><legend>Log (page method calls)</legend><pre id="log"></pre></fieldset>
 		<fieldset><legend>url-changed events</legend><pre id="events"></pre></fieldset>
 		<fieldset><legend>Errors (uncaught)</legend><pre id="errors" style="color: #c00"></pre></fieldset>
+		<fieldset><legend>Refused (thrown by commands)</legend><pre id="refused"></pre></fieldset>
 	</div>
 	<script type="module" src="/_app/app.js"></script>
 </body>

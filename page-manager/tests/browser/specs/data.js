@@ -1,7 +1,7 @@
 import { area, scenario } from '../scenario.js';
 import * as s from '../steps.js';
 
-area('Data passed to pages', 'Data passed to `navigate()`, `replace()` and so on belongs to that showing of the page, as the URL\'s parameters do. It\'s kept with the history entry, including across page loads, and a new navigation, even to the same URL, has its own. In the test app, the **navigate(value, { some: \'data\' })** button passes data, and **Data (some)** shows what the page was given.');
+area('Data passed to pages', 'Data passed to `navigate()`, `replace()` and so on belongs to that showing of the page, as the URL\'s parameters do. It\'s kept with the history entry, including across page loads, and a new navigation, even to the same URL, has its own. It must be JSON, so that it can be kept across page loads. In the test app, the **navigate(value, { some: \'data\' })** button passes data, and **Data (some)** shows what the page was given.');
 
 scenario({
 	id: 'D1', title: 'Data passed to navigate() reaches the page',
@@ -129,32 +129,41 @@ scenario({
 });
 
 scenario({
-	id: 'B12', title: 'Data which isn\'t JSON is kept when reloading',
-	why: 'Data can be any value, such as a date. It\'s kept as it is when going back and forward, so should be after a reload too.',
-	now: 'It comes back as a string. Across page loads, data is restored from JSON, which has no dates.',
+	id: 'D11', title: 'Data which isn\'t JSON is refused',
+	why: 'A date, for example, would come back from a page load as a string, so \`navigate()\` refuses it straight away, where the mistake is, rather than the page finding out later.',
 	steps: [
 		s.open('/a'),
 		s.navigateWithDate('/b'),
-		s.expect({ url: '/b', page: 'b', when: 'Date' }),
-		s.link('/c'),
-		s.back(),
-		s.expect({ url: '/b', page: 'b', when: 'Date' }),
-		s.reload(),
-		s.expect({ url: '/b', page: 'b', when: 'Date' })
+		s.expect({ url: '/a', page: 'a', refused: 'data.when is a Date', stack: ['>/a'] })
 	]
 });
 
 scenario({
-	id: 'A17', title: 'Data which can\'t be stored doesn\'t lose history',
-	why: 'Data can be anything, including objects which refer to themselves, as some database objects do. If it can\'t be stored for page loads, the rest of history still should be.',
-	now: 'The stack isn\'t stored at all, so after a reload page manager has forgotten everything else. Going back then changes the URL but not the page.',
+	id: 'D12', title: 'Data which refers to itself is refused, and history carries on',
+	why: 'Such data can\'t be stored at all. Before it was refused, it stopped the whole stack being stored, so a reload forgot every other entry.',
 	steps: [
-		s.open('/a'),
-		s.navigateWithCycle('/b'),
+		s.open('/a'), s.link('/b'),
+		s.navigateWithCycle('/c'),
+		s.expect({ url: '/b', page: 'b', refused: 'data.self is the object it\'s in', stack: ['/a', '>/b'] }),
 		s.link('/c'),
 		s.reload(),
 		s.expect({ url: '/c', page: 'c', stack: ['/a', '/b', '>/c'] }),
 		s.back(),
 		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b', '/c'] })
+	]
+});
+
+scenario({
+	id: 'D13', title: 'A page adding data which can\'t be stored doesn\'t lose history',
+	why: 'A page can add anything to the data it\'s given, which Page Manager can\'t check. That data is left out when storing, rather than everything being lost.',
+	steps: [
+		s.open('/a'),
+		s.navigateWithData('/b'),
+		s.pollute(),
+		s.link('/c'),
+		s.reload(),
+		s.expect({ url: '/c', page: 'c', stack: ['/a', '/b', '>/c'] }),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', some: 'data', stack: ['/a', '>/b', '/c'] })
 	]
 });

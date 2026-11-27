@@ -300,12 +300,23 @@ parameters do. So:
   last visit to `/things/1` had some.
 - **Loading a URL afresh**, such as by typing it, is a new navigation, so has no data.
 
-Across page loads, the data comes from session storage, so only what survives conversion to JSON is restored. Strings,
-numbers, booleans, and arrays and plain objects of them are fine. Dates come back as strings, and functions and class
-instances aren't restored. Pass ids rather than objects where that matters. This is a known limitation, to be improved (B12).
+### Data must be JSON
 
-At present, data which can't be converted to JSON at all, such as objects which refer to themselves, stops Page Manager
-storing history, so after a reload it forgets every other entry (defect A17). Avoid passing such data until this is fixed.
+Across page loads, the data is kept as JSON in session storage, so it must be JSON: an object whose values are strings,
+finite numbers, booleans, `null`, and arrays and plain objects of them. Values which are `undefined` are allowed, and treated as
+absent.
+
+`navigate()`, `replace()`, `show()` and `back()` check the data they're given, and throw a `TypeError` for anything else, such
+as a date, a class instance, a function, or an object which refers to itself. The error says which value is the problem:
+
+```
+TypeError: Data passed to navigate() must be JSON, but data.when is a Date. ...
+```
+
+Pass ids rather than objects, and dates as strings, such as from `toISOString()`.
+
+Pages can add to the data they're given. Anything they add which can't be stored is left out when storing, so it won't be there
+after a page load.
 
 Query parameters which appear more than once are arrays (`?tag=a&tag=b` gives `tag: ['a', 'b']`), and ones with no value are
 `null` (`?flag` gives `flag: null`).
@@ -643,7 +654,7 @@ At present it also fires for a page which redirects from `show()`, as well as th
 | `init(options)` | Starts Page Manager, showing the loading page. See [Starting up](#starting-up) |
 | `ready()` | Shows the first page, and starts following history |
 | `getPath(name, values)` | Builds a page's URL. `values` has its parameters, with query values under `query`, and the hash under `hash` |
-| `navigate(url, data, checkBeforeHide = true)` | Goes to a URL, adding a history entry. `url` can be `'goal'`, or just a hash |
+| `navigate(url, data, checkBeforeHide = true)` | Goes to a URL, adding a history entry. `url` can be `'goal'`, or just a hash. `data` must be [JSON](#data-must-be-json), here and below |
 | `replace(url, data)` | Goes to a URL, changing the current history entry |
 | `show(url, data)` | Shows a page without changing the URL or history |
 | `refresh()` | Updates the current page |
@@ -730,7 +741,7 @@ This includes breaking changes, so is intended to be released as 2.0.0.
 
 #### Upgrading from 1.x
 
-Work through these steps in order. Steps 1 to 5 are needed for the app to work. Step 6 is behaviour to check.
+Work through these steps in order. Steps 1 to 6 are needed for the app to work. Step 7 is behaviour to check.
 
 **1. Update the packages**
 
@@ -759,7 +770,14 @@ When redirecting, **return straight away** after calling `replace()` or `show()`
 call a page's methods, such as for Vue components, must pass on whatever `boot()` and `show()` throw, unchanged. See
 [Redirecting](#redirecting) and [Errors](#errors).
 
-**3. Register the error pages**
+**3. Check the data passed with navigations**
+
+Data passed to `navigate()`, `replace()`, `show()` and `back()` must now be JSON, as it's kept across page loads. Anything else,
+such as dates, class instances, functions, or objects which refer to themselves, makes them throw a `TypeError` saying which
+value is the problem. Previously it was accepted, but came back changed after a reload, or stopped history being stored at all.
+Search the app for calls with a second argument, and pass ids or strings instead. See [Data must be JSON](#data-must-be-json).
+
+**4. Register the error pages**
 
 | Page | Name, by default | Needed for |
 |---|---|---|
@@ -773,7 +791,7 @@ given the error as `opts.error`, and the failing page's route as `opts.route`. F
 If the app already has a page named `error`, it's now used as the error page, so check it copes with `opts.error`. To have no
 error page, set `errorPageName` to a name which isn't registered.
 
-**4. Check routes and links**
+**5. Check routes and links**
 
 Router 2 matches and builds URLs differently:
 
@@ -786,12 +804,12 @@ Router 2 matches and builds URLs differently:
   and parameters called `hash`, `query` or `__proto__`.
 - **Case matters for caching.** `/things/AbC` and `/things/abc` are now separate pages.
 
-**5. Check pages which compare the action**
+**6. Check pages which compare the action**
 
 `refresh()` now gives pages the `replace` action. Previously `opts.event.action` was `undefined` after a refresh. Pages which do
 something different for `replace`, such as skipping work, now do so on refresh as well.
 
-**6. Behaviour to check**
+**7. Behaviour to check**
 
 These need no changes, but an app might rely on how things used to work:
 
@@ -807,8 +825,7 @@ These need no changes, but an app might rely on how things used to work:
   intercept, adds an entry and updates the page with the `push` action, firing `page-manager.url-changed`. Previously it showed
   the first page that was loaded.
 - **Data is restored on page loads.** Data passed to `navigate()` and so on is now restored when its history entry is loaded
-  again: by reloading, or returning to it across a page load. Only data which survives conversion to JSON is restored, so pages
-  given dates, functions or class instances should expect them to be missing or changed after a reload.
+  again: by reloading, or returning to it across a page load. Previously the page got none.
 - **Leaving the app asks.** The browser now prompts before leaving the app when the current page's `beforeHide()` returns a
   message, whether or not the `beforeHide` option is set. The app's own dialog is no longer opened as the page unloads.
 - **`history.state` is used for every entry.** Page Manager stores its id in every history entry, under `uid`, keeping anything
@@ -850,6 +867,9 @@ Changes before 1.0 weren't recorded. From the 0.14 source, as well as everything
 - Going back from a page redirected to by `navigate()` no longer returns to the redirecting page (A6)
 - Redirecting works from `replace()`, `show()`, `refresh()` and after confirming unsaved changes (B10)
 - A page being loaded by two navigations at once is only made once (A4)
+- Data which can't be stored as JSON no longer stops history being stored, which made a reload forget every other entry (A17).
+  Such data is now refused when passed, and anything a page adds to its data which can't be stored is left out
+- Data no longer comes back changed after a page load, as only JSON is accepted (B12)
 
 ### Earlier versions
 

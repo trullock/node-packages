@@ -24,6 +24,8 @@ if (settings.get('noCache'))
 // --- pages ---
 
 const log = [];
+// errors thrown by page manager's functions when the panel called them
+const refused = [];
 // each page's instance, by its element
 const pages = new Map();
 const events = [];
@@ -191,7 +193,9 @@ const commands = {
 	backNoCheck: () => pageManager.back({ fromBack: 'yes' }, false),
 	purge: () => pageManager.purgeCache(),
 	nativeLink: () => { let $a = document.createElement('a'); $a.href = '#section'; $a.addEventListener('click', e => e.stopPropagation()); document.body.append($a); $a.click(); $a.remove(); },
-	clear: () => { log.length = 0; events.length = 0; errors.length = 0; },
+	clear: () => { log.length = 0; events.length = 0; errors.length = 0; refused.length = 0; },
+	// as a page might, adding something which can't be stored to the data it was given
+	pollute: () => { let page = pages.get(document.querySelector('[data-page][style*="block"]:not([data-page=loading])')); let x = {}; x.self = x; page.data.extra = x; },
 	signIn: () => { settings.set('signedIn', true); $('[data-setting=signedIn]').checked = true; return pageManager.navigate('goal', { fallback: '/c' }); },
 	leave: () => reply(true),
 	stay: () => reply(false)
@@ -199,8 +203,11 @@ const commands = {
 
 document.addEventListener('click', e => {
 	let command = e.target.dataset?.do;
-	if (command)
-		commands[command]($('#value').value);
+	if (!command)
+		return;
+	// shown in the panel, as an app would show them, rather than left uncaught
+	try { Promise.resolve(commands[command]($('#value').value)).catch(e => refused.push(e.message)); }
+	catch (e) { refused.push(e.message); }
 });
 
 // --- state, shown in the panel and read by the tests ---
@@ -255,6 +262,7 @@ function getState()
 		log: [...log],
 		events: [...events],
 		errors: [...errors],
+		refused: [...refused],
 		domCounts,
 		counts
 	};
@@ -284,6 +292,7 @@ setInterval(() => {
 	$('#log').textContent = s.log.join('\n');
 	$('#events').textContent = s.events.join('\n');
 	$('#errors').textContent = s.errors.join('\n');
+	$('#refused').textContent = s.refused.join('\n');
 }, 100);
 
 // --- start ---
