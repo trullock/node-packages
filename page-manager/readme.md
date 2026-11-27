@@ -521,8 +521,7 @@ other page while leaving the redirecting page's URL in the address bar.
 
 This works however the page was reached: by `navigate()`, `replace()`, `show()`, `refresh()`, back, forward or a page load.
 
-There are currently defects in redirecting by `show()` during the first page load, which breaks history (A16), and in
-`page-manager.url-changed` firing for the redirecting page as well as the one redirected to (A18).
+There is currently a defect in redirecting by `show()` during the first page load, which breaks history (A16).
 
 The page must return after redirecting, as code after `replace()` still runs. If pages keep redirecting, such as a page
 redirecting to itself, the error page is shown after 10 navigations in a row have each taken over from the last.
@@ -638,8 +637,8 @@ but at present discards them too, leaving nothing visible (B7).
 
 ## Events
 
-Page Manager fires `page-manager.url-changed` on `window` whenever the URL in the address bar changes, including on the first
-page load:
+Page Manager fires `page-manager.url-changed` on `window` when a navigation has changed the URL in the address bar and shown its
+page, including on the first page load:
 
 ```js
 window.addEventListener('page-manager.url-changed', e => {
@@ -647,9 +646,12 @@ window.addEventListener('page-manager.url-changed', e => {
 });
 ```
 
-This is useful for highlighting the current link in a menu, or recording page views.
+This is useful for highlighting the current link in a menu, or recording page views. It fires once for each page shown, so:
 
-At present it also fires for a page which redirects from `show()`, as well as the page redirected to (defect A18).
+- a page which [redirects](#redirecting) doesn't count, only the page it redirects to
+- a navigation which another [takes over](#navigating-before-the-last-navigation-has-finished) from doesn't count
+- `show()`, `refresh()` and `removeHistory()` don't count, as the URL doesn't change
+- a page which fails counts, as its URL is in the address bar, even though an error page is shown
 
 ## API reference
 
@@ -842,6 +844,9 @@ These need no changes, but an app might rely on how things used to work:
   again: by reloading, or returning to it across a page load. Previously the page got none.
 - **Leaving the app asks.** The browser now prompts before leaving the app when the current page's `beforeHide()` returns a
   message, whether or not the `beforeHide` option is set. The app's own dialog is no longer opened as the page unloads.
+- **`page-manager.url-changed` fires once a page is showing.** It used to fire as soon as the URL changed, so it also fired for
+  pages which redirected, and once for each entry `removeHistory()` rewrote. Apps recording page views from it will record
+  fewer, and the event now comes after the page's `show()` rather than before.
 - **`history.state` is used for every entry.** Page Manager stores its id in every history entry, under `uid`, keeping anything
   else there.
 - **Tabs open during the upgrade.** Entries made by page loads before the upgrade have no id, so going back to one is treated as
@@ -885,6 +890,7 @@ Changes before 1.0 weren't recorded. From the 0.14 source, as well as everything
 - Data which can't be stored as JSON no longer stops history being stored, which made a reload forget every other entry (A17).
   Such data is now refused when passed, and anything a page adds to its data which can't be stored is left out
 - Data no longer comes back changed after a page load, as only JSON is accepted (B12)
+- `page-manager.url-changed` no longer fires for pages which redirect, or for each entry `removeHistory()` rewrites (A18)
 
 ### Earlier versions
 

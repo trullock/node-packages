@@ -99,7 +99,9 @@ started showing, unless the new navigation is showing it.
 7. Otherwise: save `scrollY` on the visible page's frame, show loader, hide the visible page while awaiting the new one,
    `handleHistoryAction`, scroll to top, `page.show(data)` (after any hide of it in progress), set title, hide loader.
 
-Every path ends with `setVisible`, which marks the transition `done`.
+Every path ends with `setVisible`, which marks the transition `done`, and fires `page-manager.url-changed` for any url change
+the navigation made (`emitUrlChanged` only records it). So redirecting pages and navigations taken over from don't fire it.
+`modifyHistory` doesn't either, as you stay where you are.
 
 ### Actions
 
@@ -213,7 +215,6 @@ fails until it's fixed, except B11, which is a documented limitation (see test U
 | # | Defect | Trigger and result | Reproduced |
 |---|---|---|---|
 | A16 | A page which redirects by `show()` during the first page load: `handleHistoryAction` sets `stack[stackPointer].page` with no stack yet | Load `/fail-show`: an uncaught error, and history doesn't work after it | Yes |
-| A18 | `page-manager.url-changed` fires for a page which redirects from `show()`, as its history entry is made before it's shown | Analytics record a view of a page nobody saw | Yes |
 
 ### B: less likely
 

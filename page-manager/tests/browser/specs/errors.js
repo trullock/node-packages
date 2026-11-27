@@ -394,11 +394,30 @@ scenario({
 scenario({
 	id: 'A18', title: 'A page which redirects doesn\'t count as a URL change',
 	why: 'Apps use \`page-manager.url-changed\` to record page views, so it should only fire for pages which are shown.',
-	now: 'It fires for the redirecting page as well as the page redirected to, as its history entry is made before it\'s shown.',
 	steps: [
 		s.open('/b'),
 		s.clearLog(),
 		s.link('/fail-replace-a'),
 		s.expect({ url: '/a', page: 'a', events: ['/a'] })
+	]
+});
+
+scenario({
+	id: 'E15', title: 'A page which redirects on a page load doesn\'t count as a URL change',
+	why: 'As A18, when arriving directly.',
+	steps: [
+		s.open('/fail-replace-a'),
+		s.expect({ url: '/a', page: 'a', events: ['/a'] })
+	]
+});
+
+scenario({
+	id: 'E16', title: 'A page which redirects by navigate() doesn\'t count as a URL change',
+	why: 'As A18.',
+	steps: [
+		s.open('/a'),
+		s.clearLog(),
+		s.link('/fail-push'),
+		s.expect({ url: '/forbidden', page: 'forbidden', events: ['/forbidden'] })
 	]
 });

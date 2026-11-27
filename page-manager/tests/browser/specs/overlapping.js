@@ -113,3 +113,15 @@ scenario({
 		s.expect({ consistent: true })
 	]
 });
+
+scenario({
+	id: 'O2', title: 'Only the last of two quick links counts as a URL change',
+	why: 'Apps record page views from \`page-manager.url-changed\`, so it should only fire for the page which is shown.',
+	steps: [
+		s.open('/slow1'),
+		s.clearLog(),
+		s.quickly(s.link('/slow2'), s.link('/slow3')),
+		s.pause(2000),
+		s.expect({ url: '/slow3', page: 'slow3', events: ['/slow3'] })
+	]
+});

@@ -33,11 +33,11 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Replacing](#replacing) (8)
 - [Staying on the same page](#staying-on-the-same-page) (21)
 - [Reloading and page loads](#reloading-and-page-loads) (17)
-- [Redirects and failures](#redirects-and-failures) (35, 3 known to fail)
+- [Redirects and failures](#redirects-and-failures) (37, 2 known to fail)
 - [Unsaved changes](#unsaved-changes) (23, 2 known to fail)
 - [Signing in](#signing-in) (12)
-- [Removing history](#removing-history) (13, 4 known to fail)
-- [Doing things in quick succession](#doing-things-in-quick-succession) (10)
+- [Removing history](#removing-history) (15, 4 known to fail)
+- [Doing things in quick succession](#doing-things-in-quick-succession) (11)
 - [Caching](#caching) (7, 3 known to fail)
 - [Parameters](#parameters) (11, 1 known to fail)
 - [Data passed to pages](#data-passed-to-pages) (13)
@@ -1952,8 +1952,6 @@ As E6, when arriving directly. The page shown in place should be recorded like a
 
 ### A18: A page which redirects doesn't count as a URL change
 
-**Known to fail.**
-
 Apps use `page-manager.url-changed` to record page views, so it should only fire for pages which are shown.
 
 1. Open a **new tab** (so that it has no history) and go to `/b`.
@@ -1966,7 +1964,31 @@ Apps use `page-manager.url-changed` to record page views, so it should only fire
    - **url-changed events** are `/a`
    - **Errors** is empty
 
-**What happened instead:** It fires for the redirecting page as well as the page redirected to, as its history entry is made before it's shown.
+### E15: A page which redirects on a page load doesn't count as a URL change
+
+As A18, when arriving directly.
+
+1. Open a **new tab** (so that it has no history) and go to `/fail-replace-a`.
+2. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **url-changed events** are `/a`
+   - **Errors** is empty
+
+### E16: A page which redirects by navigate() doesn't count as a URL change
+
+As A18.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Click **Clear log**.
+3. In **Links**, click `/fail-push`.
+4. **Check that:**
+   - the address bar shows `/forbidden`
+   - **Visible pages** is only `forbidden`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **url-changed events** are `/forbidden`
+   - **Errors** is empty
 
 ## Unsaved changes
 
@@ -2936,6 +2958,40 @@ Removing history adds entries for several pages, but you stay on the current one
    - **Stack** is `/a  /c  >/d` (`>` marks the current entry)
    - **Errors** is empty
 
+### X9: Removing history doesn't count as URL changes
+
+Page Manager re-adds entries to rewrite history, but you stay on the same page, so nothing should look like a page view.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. Click **Clear log**.
+6. In **Commands**, type `/c` into the box and click **removeHistory(value)**.
+7. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  >/d` (`>` marks the current entry)
+   - **Log** is empty
+   - **url-changed events** are empty
+   - **Errors** is empty
+
+### X10: Collapsing entries counts as one URL change
+
+Replacing with the previous entry's URL rewrites history, but it's one navigation.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Click **Clear log**.
+5. In **Commands**, type `/b` into the box and click **replace(value)**.
+6. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **url-changed events** are `/b`
+   - **Errors** is empty
+
 ## Doing things in quick succession
 
 Pages can take a while to load and hide, and people don't wait. Whatever happens, you should end up with the right page, and only that one. The `slow` pages take 0.8 seconds to hide or load, to give you time.
@@ -3101,6 +3157,23 @@ Reloading abandons whatever was happening. The address bar and page should agree
 5. **Check that:**
    - the **Stack** entry marked `>` is the same as the address bar
    - there's exactly one page in **Visible pages**, and it's the one named in the address bar
+   - **Errors** is empty
+
+### O2: Only the last of two quick links counts as a URL change
+
+Apps record page views from `page-manager.url-changed`, so it should only fire for the page which is shown.
+
+1. Open a **new tab** (so that it has no history) and go to `/slow1`.
+2. Click **Clear log**.
+3. Do the following **quickly**, all within half a second, before the first has finished:
+   - In **Links**, click `/slow2`.
+   - In **Links**, click `/slow3`.
+4. Wait about 2 seconds.
+5. **Check that:**
+   - the address bar shows `/slow3`
+   - **Visible pages** is only `slow3`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **url-changed events** are `/slow3`
    - **Errors** is empty
 
 ## Caching

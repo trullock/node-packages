@@ -69,8 +69,23 @@ export function refresh() {
 	return go(frame.data.route.url, frame.data, { action: 'replace', distance: 0, refresh: true });
 }
 
+// The url a navigation has changed to, announced once its page is showing, so that a page which redirects before it's shown,
+// or a navigation another takes over from, doesn't count
+let changedUrl = null;
+
 function emitUrlChanged(url)
 {
+	changedUrl = url;
+}
+
+function announceUrlChanged()
+{
+	if (changedUrl === null)
+		return;
+
+	let url = changedUrl;
+	changedUrl = null;
+
 	window.dispatchEvent(new CustomEvent('page-manager.url-changed', { 
 		detail: {
 			url: url
@@ -327,6 +342,7 @@ async function showFailure(error, routeResult, url, data, event, t)
 		// whatever went wrong, the loading page mustn't be left up. Not hiding it isn't worth hiding the original error for
 		await Promise.resolve().then(hideLoading).catch(() => {});
 		t.done = true;
+		announceUrlChanged();
 		throw error;
 	}
 
@@ -383,6 +399,7 @@ function setVisible(page, path, t)
 {
 	visible = { page, path, frame: stack[stackPointer] };
 	t.done = true;
+	announceUrlChanged();
 }
 
 function hidePage(page, event)
@@ -530,6 +547,7 @@ async function handleHistoryAction(event, url, data, page) {
 				statesToKeep.push(stack[i]);
 			statesToKeep.push({ uid: stack[stackPointer - 1].uid, data, page });
 
+			emitUrlChanged(url);
 			await modifyHistory(statesToKeep);
 		}
 		else
@@ -1016,8 +1034,6 @@ function modifyHistory(statesToKeep)
 					window.history.pushState({ uid: currentState.uid }, '', currentState.data.route.url);
 
 				stack.push(currentState);
-
-				emitUrlChanged(currentState.data.route.url)
 			}
 
 			// see BUG comments at the top of this method

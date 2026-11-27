@@ -166,3 +166,25 @@ scenario({
 		s.expect({ url: '/d', page: 'd', title: 'Page d', stack: ['/a', '/c', '>/d'] })
 	]
 });
+
+scenario({
+	id: 'X9', title: 'Removing history doesn\'t count as URL changes',
+	why: 'Page Manager re-adds entries to rewrite history, but you stay on the same page, so nothing should look like a page view.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/d'),
+		s.clearLog(),
+		s.removeHistory('/c'),
+		s.expect({ url: '/d', page: 'd', stack: ['/a', '/b', '>/d'], events: [], calls: [] })
+	]
+});
+
+scenario({
+	id: 'X10', title: 'Collapsing entries counts as one URL change',
+	why: 'Replacing with the previous entry\'s URL rewrites history, but it\'s one navigation.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'),
+		s.clearLog(),
+		s.replace('/b'),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b'], events: ['/b'] })
+	]
+});
