@@ -6,8 +6,8 @@ let pageCache = {},
 	stackPointer = -1;
 
 let manuallyAdjustingHistory = false;
-let handlingBeforeHide = false;
-let beforeHideNavDirection = null;
+// set by back(data, false), for the popstate it causes
+let skipBeforeHide = false;
 
 let router = new Router();
 
@@ -63,7 +63,7 @@ export function getPath(name, values) {
 	return url;
 }
 
-export function refresh() {
+export function refresh(checkBeforeHide = true) {
 	// during the first page load, there's no entry yet, so the load starts again
 	if (transition?.event.action == 'load' && !transition.done)
 	{
@@ -72,8 +72,10 @@ export function refresh() {
 	}
 
 	let frame = stack[stackPointer];
-	// a replace, as far as the page is concerned, but history stays as it is
-	return go(frame.data.route.url, frame.data, { action: 'replace', distance: 0, refresh: true });
+	// a replace, as far as the page is concerned, but history stays as it is. It only asks after show(), when it hides the
+	// page shown to show the entry's own
+	return goIfConfirmed(frame.data.route.url, checkBeforeHide,
+		() => go(frame.data.route.url, frame.data, { action: 'replace', distance: 0, refresh: true }));
 }
 
 // The url a navigation has changed to, announced once its page is showing, so that a page which redirects before it's shown,
@@ -713,11 +715,6 @@ export async function ready()
 
 	async function handlePopstate(context, pointer, direction, distance) {
 
-		if (manuallyAdjustingHistory) {
-			await manuallyAdjustingHistory(context, { action: direction, distance });
-			return;
-		}
-
 		// an entry we don't know, which shouldn't happen
 		if (!context)
 			return;
@@ -733,116 +730,83 @@ export async function ready()
 		go(context.data.route.url, context.data, { action: direction, distance }).catch(e => console.error(e));
 	}
 
-	function handleBeforeHidePart1(lastNavDirection) {
-		// if we're ignoring beforeHide this navigation
-		if (handlingBeforeHide === 'ignore') {
-			handlingBeforeHide = false;
-			return false;
-		}
+	// Asking whether to leave on Back or Forward. The browser has already moved by the time we know, so we move back while asking,
+	// then move on again if confirmed: { phase: 'undoing' | 'asking' | 'redoing', message, direction, distance }
+	let leaving = null;
 
-		// if we have a before-unload confirm to show
-		if (visible?.page.beforeHide && options.beforeHide && handlingBeforeHide === false) {
-			beforeHideNavDirection = lastNavDirection;
-
-			var interrupt = visible.page.beforeHide();
-			if (interrupt) {
-				handlingBeforeHide = 'step1';
-
-				// do this in a new thread, you cant call history actions from inside a history-aciton-handler
-				window.setTimeout(() => {
-					// undo the navigation so the URL remains correct whilst we show the confirm dialog
-					if (beforeHideNavDirection == 'fwd')
-						history.back();
-					else if (beforeHideNavDirection == 'back')
-						history.forward();
-				}, 1);
-
-				return true;
-			}
-		}
-
-		// we've finished beforeHiding
-		if (handlingBeforeHide === 'step2')
+	function onPopstateWhileLeaving(newPointer) {
+		// our move back, to ask on the page being left
+		if (leaving.phase == 'undoing')
 		{
-			handlingBeforeHide = false;
-			beforeHideNavDirection = null;
+			leaving.phase = 'asking';
+			Promise.resolve(options.beforeHide(leaving.message)).then(result => {
+				if (!result)
+				{
+					leaving = null;
+					return;
+				}
+
+				leaving.phase = 'redoing';
+				history.go(leaving.direction == 'back' ? -leaving.distance : leaving.distance);
+			});
+			return true;
 		}
 
+		// moved again while asking, such as pressing Back again: move back again, without asking again
+		if (leaving.phase == 'asking')
+		{
+			if (newPointer != stackPointer)
+				window.setTimeout(() => history.go(stackPointer - newPointer), 1);
+			return true;
+		}
+
+		// our move on again, once confirmed, which carries on without asking again
+		leaving = null;
+		skipBeforeHide = true;
 		return false;
-	}
-
-	function handleBeforeHidePart2() {
-		if (handlingBeforeHide !== 'step1')
-			return false;
-
-		if(manuallyAdjustingHistory)
-			return false;
-
-		// do the beforeHide action, then...
-		options.beforeHide(visible.page.beforeHide()).then(result => {
-
-			// if the user confirmed, redo the original action
-			if (result)
-			{
-				handlingBeforeHide = 'step2';
-
-				if (beforeHideNavDirection == 'fwd')
-					history.forward();
-				else if (beforeHideNavDirection == 'back')
-					history.back();
-			}
-			else
-			{
-				handlingBeforeHide = false;
-				beforeHideNavDirection = null;
-			}
-		});
-
-		return true;
 	}
 
 	// listen for browser navigations
 	window.addEventListener("popstate", async e => {
+		// rewriting history, which isn't leaving the page
+		if (manuallyAdjustingHistory)
+		{
+			await manuallyAdjustingHistory();
+			return;
+		}
+
 		// Every entry page manager knows about has an id, so one without is new, made by the browser, such as by setting
 		// location.hash or following a link to a #fragment which wasn't intercepted. It's treated as a navigation to it,
 		// which as it's the same page, updates it
-		if (!e.state && !manuallyAdjustingHistory)
+		if (!e.state)
 		{
 			let url = window.location.pathname + window.location.search + window.location.hash;
 			go(url, null, { action: 'push', distance: 0, browser: true }).catch(e => console.error(e));
 			return;
 		}
 
-		let newUid = -1;
-		let newPointer = -1;
-		let context = null;
-		
-		// only while rewriting history, which doesn't need a context
-		if (e.state)
-		{
-			newUid = e.state.uid
-			for (var i = 0; i < stack.length; i++)
-			{
-				if (stack[i].uid == newUid)
-				{
-					context = stack[i];
-					newPointer = i;
-					break;
-				}
-			}
-		}
+		let newPointer = stack.findIndex(f => f.uid == e.state.uid);
+		let context = stack[newPointer];
 
 		// by position, not uid: a replaced entry gets a new, highest, uid wherever it is
 		let lastNavigationDirection = newPointer > stackPointer ? 'fwd' : 'back';
 		let distance = Math.abs(newPointer - stackPointer);
 		
-		var interrupted = handleBeforeHidePart2();
-		if (interrupted)
+		if (leaving && onPopstateWhileLeaving(newPointer))
 			return;
 
-		var interrupted = handleBeforeHidePart1(lastNavigationDirection);
-		if (interrupted)
+		// for back(data, false)
+		let check = !skipBeforeHide;
+		skipBeforeHide = false;
+
+		let message = check && context && leavingMessage(context.data.route.path);
+		if (message)
+		{
+			leaving = { phase: 'undoing', message, direction: lastNavigationDirection, distance };
+			// not from inside this handler
+			window.setTimeout(() => history.go(stackPointer - newPointer), 1);
 			return;
+		}
 
 		await handlePopstate(context, newPointer, lastNavigationDirection, distance);
 	});
@@ -955,41 +919,55 @@ function expandOnlyHash(url)
 	return url;
 }
 
+// The message to ask with before hiding the visible page to show the page at a path, or nothing if there's no need to ask:
+// when going to the same page, which is updated rather than hidden, or if the page has nothing to ask about
+function leavingMessage(path)
+{
+	if (!options.beforeHide || !visible?.page.beforeHide || path == visible.path)
+		return null;
+	return visible.page.beforeHide() || null;
+}
+
+// Asks, if need be, before going to a url. True to go, or a promise of whether to
+function confirmLeaving(url)
+{
+	let message = leavingMessage(router.parse(url)?.path ?? url.split(/[?#]/)[0]);
+	return message ? Promise.resolve(options.beforeHide(message)).then(result => !!result) : true;
+}
+
+// goes, if confirmed. Resolves with the page shown, or null if not confirmed
+function goIfConfirmed(url, checkBeforeHide, goThere)
+{
+	let ok = checkBeforeHide ? confirmLeaving(url) : true;
+	return ok === true ? goThere() : ok.then(yes => yes ? goThere() : null);
+}
+
 export function navigate(url, data, checkBeforeHide = true) {
 
 	checkData(data, 'navigate');
 	url = expandOnlyHash(url);
 
-	if (checkBeforeHide === true && options.beforeHide && visible?.page.beforeHide) {
+	// where 'goal' goes, without using it up
+	let target = url === 'goal' ? (goal ? goal.url : data?.fallback || getPath(options.defaultPageName)) : url;
 
-		var interrupt = visible.page.beforeHide();
-		if (interrupt) {
-			options.beforeHide(interrupt).then(result => {
-				if (result)
-					doNavigate(url, data).catch(e => console.error(e));
-			});
-			return;
-		}
-	}
-
-	doNavigate(url, data).catch(e => console.error(e));
+	goIfConfirmed(target, checkBeforeHide, () => doNavigate(url, data)).catch(e => console.error(e));
 }
 
-export function replace(url, data) {
+export function replace(url, data, checkBeforeHide = true) {
 	checkData(data, 'replace');
 	url = expandOnlyHash(url);
-	return go(url, data, { action: 'replace', distance: 0 });
+	return goIfConfirmed(url, checkBeforeHide, () => go(url, data, { action: 'replace', distance: 0 }));
 }
 
-export function show(url, data) {
+export function show(url, data, checkBeforeHide = true) {
 	checkData(data, 'show');
-	return go(url, data, { action: 'show', distance: 0 });
+	return goIfConfirmed(url, checkBeforeHide, () => go(url, data, { action: 'show', distance: 0 }));
 }
 
-export function back(data, checkBeforeHide) {
+export function back(data, checkBeforeHide = true) {
 	checkData(data, 'back');
 	backData = data || {};
-	handlingBeforeHide = checkBeforeHide === false ? 'ignore' : false;
+	skipBeforeHide = !checkBeforeHide;
 	history.go(-1);
 }
 

@@ -20,7 +20,8 @@ The browser won't let us enumerate or edit its session history, so we keep a sha
 | `goal` | `{ url, data }` of the last interrupted navigation |
 | `backData` | Data passed to `back()`, merged into the target frame's data on the next back |
 | `manuallyAdjustingHistory` | `false`, or a callback which consumes popstates during a history rewrite |
-| `handlingBeforeHide` | `false`, `'ignore'`, `'step1'` or `'step2'` |
+| `leaving` | While asking whether to leave on Back or Forward: `{ phase, message, direction, distance }`, with `phase` `'undoing'`, `'asking'` or `'redoing'` |
+| `skipBeforeHide` | Set by `back(data, false)`, and after a confirmed redo, so that the next popstate doesn't ask |
 | `visible` | `{ page, path, frame }` of the page actually showing, or `null` part way through a navigation. `path` is `null` for an error page, so going to the same url again tries again |
 | `transition` | The current navigation: `{ event, takeovers, recorded, done, superseded, showing }` |
 | `hiding` | Pages part way through hiding, so that showing one again waits for it |
@@ -138,15 +139,19 @@ is hidden and the original error thrown.
 
 ## Back and forward
 
-`popstate` with null state, other than while rewriting history, is a new entry the browser made, such as by setting
-`location.hash`. It's shown as a `push` with `browser: true`, which tags the entry rather than pushing another. Otherwise
-`popstate` finds the frame by `e.state.uid`, derives direction and distance, then offers the event to:
+`popstate` while rewriting history goes straight to `manuallyAdjustingHistory`. One with null state is a new entry the browser
+made, such as by setting `location.hash`, and is shown as a `push` with `browser: true`, which tags the entry rather than pushing
+another. Otherwise `popstate` finds the frame by `e.state.uid`, and derives direction and distance from positions.
 
-1. `handleBeforeHidePart2`: we just undid a navigation; ask the user, then redo it if confirmed.
-2. `handleBeforeHidePart1`: the page objects; undo the browser's move so the URL stays correct meanwhile.
-3. `handlePopstate`: an active history rewrite, or else it sets `stackPointer` straight away, then `go`.
+**Asking whether to leave.** `leavingMessage(path)` gives the visible page's `beforeHide()` message if the target path differs
+from `visible.path`, so going to the same page, which is updated rather than hidden, never asks. The API functions ask before
+starting (`confirmLeaving`, `goIfConfirmed`). For `popstate` the browser has already moved, so with a message:
 
-A confirmed back therefore produces three popstates: original, undo, redo.
+1. `leaving` is set to `'undoing'`, and `history.go()` moves back by the whole distance.
+2. That popstate sets `'asking'` and calls `options.beforeHide(message)`. Popstates while asking, such as Back pressed again, are
+   moved back again, without asking.
+3. If confirmed, `'redoing'` and `history.go()` moves on by the whole distance, and that popstate carries on as normal, skipping
+   the check. If not, `leaving` is cleared.
 
 ## Rewriting history
 
@@ -209,7 +214,7 @@ redirect, as calling `navigate()` inside `show()` used to get stuck. Upgrading m
 
 Outstanding defects only: the readme's changelog lists those fixed. **Yes** means reproduced in Chromium, and **Read** means
 found by reading the code. Each reproduced defect has a test with its id in [tests/browser](tests/browser/README.md), which
-fails until it's fixed, except B11, which is a documented limitation (see test U13).
+fails until it's fixed, except B6, which was found by reading, and B9, which needs session storage to fail.
 
 ### A: likely in normal use
 
@@ -219,15 +224,12 @@ None outstanding.
 
 | # | Defect | Trigger and result | Reproduced |
 |---|---|---|---|
-| B1 | `beforeHide` undo moves one entry only | Jump two entries: URL one entry out while asking, and after cancelling. Confirming then goes to the right entry | Yes |
-| B2 | `removeHistory` on a page with `beforeHide` leaves `handlingBeforeHide` set | The removal works, but the next Back goes two entries | Yes |
 | B3 | `modifyHistory` at pointer 0 calls `history.back()` | Leaves the app | Yes |
 | B4 | `modifyHistory` assumes the pointer is at the tail | URL `/d`, page `/c` | Yes |
 | B5 | The entry-1 workaround leaves a frame with no `event` or `originalEvent` | `/`, then a page redirecting to `/` by `replace`, or removing all but the current entry: `printStack` throws | Yes |
 | B6 | `handleHistoryAction` isn't awaited by `showRoute` | A collapse (`modifyHistory`) races `show`. No visible harm found | Read |
 | B7 | `purgeCache` removes the loading page and pages still in use | Nothing is visible, and the next navigation shows the error page | Yes |
 | B9 | A `popstate` for a uid missing from the stack is ignored | The URL changes but the page doesn't. Only if the stack was lost, such as when session storage is full or unavailable | Read |
-| B11 | `replace()` and `refresh()` don't check `beforeHide` | Documented limitation | Yes |
 | B13 | `getPath()` appends `values.hash` unencoded, although it encodes everything else | `getPath('item', { id: 1, hash: 'a b' })` gives `/item/1#a b`, so the entry's URL differs from the address bar's `#a%20b` | Yes |
 
 ## Testing

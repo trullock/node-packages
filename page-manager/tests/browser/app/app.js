@@ -185,6 +185,7 @@ const commands = {
 	navigateWithCycle: value => { let data = { some: 'data' }; data.self = data; return pageManager.navigate(value, data); },
 	navigateToItemHash: value => pageManager.navigate(pageManager.getPath('item', { id: 1, hash: value })),
 	replace: value => pageManager.replace(value),
+	replaceNoCheck: value => pageManager.replace(value, null, false),
 	show: value => pageManager.show(value),
 	hash: value => { location.hash = value; },
 	remove: value => pageManager.removeHistory(matches(value)),

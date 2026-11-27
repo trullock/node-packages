@@ -34,9 +34,9 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Staying on the same page](#staying-on-the-same-page) (21)
 - [Reloading and page loads](#reloading-and-page-loads) (17)
 - [Redirects and failures](#redirects-and-failures) (42, 1 known to fail)
-- [Unsaved changes](#unsaved-changes) (23, 2 known to fail)
+- [Unsaved changes](#unsaved-changes) (30)
 - [Signing in](#signing-in) (12)
-- [Removing history](#removing-history) (15, 4 known to fail)
+- [Removing history](#removing-history) (15, 3 known to fail)
 - [Doing things in quick succession](#doing-things-in-quick-succession) (11)
 - [Caching](#caching) (7, 3 known to fail)
 - [Parameters](#parameters) (11, 1 known to fail)
@@ -2260,8 +2260,6 @@ As U5, in the other direction.
 
 ### B1-confirm: Jumping back several entries can be confirmed
 
-**Known to fail.**
-
 It should come all the way forward to ask, then go all the way to the entry you chose.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -2283,11 +2281,7 @@ It should come all the way forward to ask, then go all the way to the entry you 
    - there is no red dialog
    - **Errors** is empty
 
-**What happened instead:** While it asks, the address bar shows `/c`, as it only comes forward by one. It does then go to the right entry.
-
 ### B1: Jumping back several entries can be cancelled
-
-**Known to fail.**
 
 The browser has gone back several entries, so has to come forward by the same number.
 
@@ -2303,8 +2297,6 @@ The browser has gone back several entries, so has to come forward by the same nu
    - **Stack** is `/a  /b  /c  >/dirty` (`>` marks the current entry)
    - there is no red dialog
    - **Errors** is empty
-
-**What happened instead:** It only ever comes forward by one, so the address bar is left at `/c`, with the dirty page visible.
 
 ### A3-dirty: Forward from a replaced page with unsaved changes asks first
 
@@ -2383,17 +2375,166 @@ Not asking should only apply the once.
    - a red dialog asks "Leave dirty?"
    - **Errors** is empty
 
-### U13: replace() doesn't ask
+### U13: replace() asks first
 
-This is a limitation described in the readme, rather than something to aspire to. The test is so that it doesn't change by accident.
+It hides the page, so asks as `navigate()` does.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/dirty`.
 3. In **Commands**, type `/b` into the box and click **replace(value)**.
 4. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  >/dirty` (`>` marks the current entry)
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+5. In the red dialog, click **Leave**.
+6. **Check that:**
    - the address bar shows `/b`
    - **Visible pages** is only `b`, and that's the page you see
    - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U21: replace(url, data, false) doesn't ask
+
+As `navigate(url, data, false)`, for when the app already knows.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/dirty`.
+3. In **Commands**, type `/b` into the box and click **replace(value, null, false)**.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U22: replace() can be cancelled
+
+Nothing should change.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/dirty`.
+3. In **Commands**, type `/b` into the box and click **replace(value)**.
+4. In the red dialog, click **Stay**.
+5. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  >/dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U23: show() asks first
+
+It hides the page, so asks.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. In **Commands**, type `/b` into the box and click **show(value)**.
+3. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+4. In the red dialog, click **Leave**.
+5. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U24: refresh() doesn't ask
+
+It updates the page, rather than leaving it.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. Click **refresh()**.
+3. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - there is no red dialog
+   - **Errors** is empty
+
+### U25: Going to another URL for the same page doesn't ask
+
+The page is updated rather than hidden, so nothing is lost. Such as a hash or a query.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. In **Commands**, type `#one` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/dirty#one`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/dirty  >/dirty#one` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+4. In **Commands**, type `/dirty?x=1` into the box and click **replace(value)**.
+5. **Check that:**
+   - the address bar shows `/dirty?x=1`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - there is no red dialog
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `>/dirty  /dirty?x=1` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U26: Pressing Back again while it asks
+
+It should keep asking the once, and stay where it is until answered.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/dirty`.
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/dirty`
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  /b  >/dirty` (`>` marks the current entry)
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+8. In the red dialog, click **Leave**.
+9. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### U27: Following a link to the goal asks first
+
+Navigating to `goal` goes to another page, so asks as any navigation does, and doesn't use up the goal if cancelled.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/secure`.
+3. In **Settings**, tick **signed in**.
+4. In **Links**, click `/dirty`.
+5. In **Commands**, type `goal` into the box and click **navigate(value)**.
+6. In the red dialog, click **Stay**.
+7. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - there is no red dialog
+   - **Errors** is empty
+8. In **Commands**, type `goal` into the box and click **navigate(value)**.
+9. In the red dialog, click **Leave**.
+10. **Check that:**
+   - the address bar shows `/secure`
+   - **Visible pages** is only `secure`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
    - there is no red dialog
    - **Errors** is empty
 
@@ -2965,8 +3106,6 @@ You aren't leaving the page, so there's nothing to ask about.
 
 ### B2: Going back from a page with unsaved changes, having removed history
 
-**Known to fail.**
-
 It should ask, then go back by one entry.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -2988,8 +3127,6 @@ It should ask, then go back by one entry.
    - **Stack** is `/a  >/b  /dirty` (`>` marks the current entry)
    - there is no red dialog
    - **Errors** is empty
-
-**What happened instead:** The address bar is at `/b` while it asks, and then it goes back another, to `/a`. Going back through history to rewrite it was itself treated as leaving the page, and page manager is left part way through asking.
 
 ### A5-remove: Removing history after a reload
 

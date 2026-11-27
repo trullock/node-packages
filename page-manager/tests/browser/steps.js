@@ -54,6 +54,7 @@ export const navigateWithDate = withValue('navigateWithDate', 'navigate(value, {
 export const navigateWithCycle = withValue('navigateWithCycle', 'navigate(value, data which refers to itself)');
 export const navigateToItemHash = withValue('navigateToItemHash', 'navigate(getPath(\'item\', { id: 1, hash: value }))');
 export const replace = withValue('replace', 'replace(value)');
+export const replaceNoCheck = withValue('replaceNoCheck', 'replace(value, null, false)');
 export const show = withValue('show', 'show(value)');
 export const setHash = withValue('hash', 'location.hash = value');
 export const removeHistory = withValue('remove', 'removeHistory(value)');

@@ -129,7 +129,6 @@ scenario({
 scenario({
 	id: 'B2', title: 'Going back from a page with unsaved changes, having removed history',
 	why: 'It should ask, then go back by one entry.',
-	now: 'The address bar is at `/b` while it asks, and then it goes back another, to `/a`. Going back through history to rewrite it was itself treated as leaving the page, and page manager is left part way through asking.',
 	steps: [
 		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/dirty'),
 		s.removeHistory('/c'),

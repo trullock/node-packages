@@ -114,7 +114,6 @@ scenario({
 scenario({
 	id: 'B1-confirm', title: 'Jumping back several entries can be confirmed',
 	why: 'It should come all the way forward to ask, then go all the way to the entry you chose.',
-	now: 'While it asks, the address bar shows `/c`, as it only comes forward by one. It does then go to the right entry.',
 	steps: [
 		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/dirty'),
 		s.jump(-2),
@@ -127,7 +126,6 @@ scenario({
 scenario({
 	id: 'B1', title: 'Jumping back several entries can be cancelled',
 	why: 'The browser has gone back several entries, so has to come forward by the same number.',
-	now: 'It only ever comes forward by one, so the address bar is left at `/c`, with the dirty page visible.',
 	steps: [
 		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/dirty'),
 		s.jump(-2),
@@ -185,12 +183,102 @@ scenario({
 });
 
 scenario({
-	id: 'U13', title: 'replace() doesn\'t ask',
-	why: 'This is a limitation described in the readme, rather than something to aspire to. The test is so that it doesn\'t change by accident.',
+	id: 'U13', title: 'replace() asks first',
+	why: 'It hides the page, so asks as \`navigate()\` does.',
 	steps: [
 		s.open('/a'), s.link('/dirty'),
 		s.replace('/b'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?', stack: ['/a', '>/dirty'] }),
+		s.answer('Leave'),
 		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/a', '>/b'] })
+	]
+});
+
+scenario({
+	id: 'U21', title: 'replace(url, data, false) doesn\'t ask',
+	why: 'As \`navigate(url, data, false)\`, for when the app already knows.',
+	steps: [
+		s.open('/a'), s.link('/dirty'),
+		s.replaceNoCheck('/b'),
+		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/a', '>/b'] })
+	]
+});
+
+scenario({
+	id: 'U22', title: 'replace() can be cancelled',
+	why: 'Nothing should change.',
+	steps: [
+		s.open('/a'), s.link('/dirty'),
+		s.replace('/b'),
+		s.answer('Stay'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: null, stack: ['/a', '>/dirty'] })
+	]
+});
+
+scenario({
+	id: 'U23', title: 'show() asks first',
+	why: 'It hides the page, so asks.',
+	steps: [
+		s.open('/dirty'),
+		s.show('/b'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?' }),
+		s.answer('Leave'),
+		s.expect({ url: '/dirty', page: 'b', dialog: null, stack: ['>/dirty'] })
+	]
+});
+
+scenario({
+	id: 'U24', title: 'refresh() doesn\'t ask',
+	why: 'It updates the page, rather than leaving it.',
+	steps: [
+		s.open('/dirty'),
+		s.refresh(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: null })
+	]
+});
+
+scenario({
+	id: 'U25', title: 'Going to another URL for the same page doesn\'t ask',
+	why: 'The page is updated rather than hidden, so nothing is lost. Such as a hash or a query.',
+	steps: [
+		s.open('/dirty'),
+		s.navigate('#one'),
+		s.expect({ url: '/dirty#one', page: 'dirty', dialog: null, stack: ['/dirty', '>/dirty#one'] }),
+		s.replace('/dirty?x=1'),
+		s.expect({ url: '/dirty?x=1', page: 'dirty', dialog: null }),
+		s.back(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: null, stack: ['>/dirty', '/dirty?x=1'] })
+	]
+});
+
+scenario({
+	id: 'U26', title: 'Pressing Back again while it asks',
+	why: 'It should keep asking the once, and stay where it is until answered.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/dirty'),
+		s.back(),
+		s.expect({ dialog: 'Leave dirty?', url: '/dirty' }),
+		s.back(),
+		s.expect({ dialog: 'Leave dirty?', url: '/dirty', page: 'dirty', stack: ['/a', '/b', '>/dirty'] }),
+		s.answer('Leave'),
+		s.expect({ url: '/b', page: 'b', dialog: null, stack: ['/a', '>/b', '/dirty'] })
+	]
+});
+
+scenario({
+	id: 'U27', title: 'Following a link to the goal asks first',
+	why: 'Navigating to \`goal\` goes to another page, so asks as any navigation does, and doesn\'t use up the goal if cancelled.',
+	steps: [
+		s.open('/a'),
+		s.link('/secure'),
+		s.setting('signedIn', true),
+		s.link('/dirty'),
+		s.navigate('goal'),
+		s.answer('Stay'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: null }),
+		s.navigate('goal'),
+		s.answer('Leave'),
+		s.expect({ url: '/secure', page: 'secure', dialog: null })
 	]
 });
 

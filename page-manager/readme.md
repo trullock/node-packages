@@ -443,8 +443,16 @@ class EditThingPage {
 Before leaving a page, Page Manager calls its `beforeHide()`. If that returns a message, Page Manager calls the `beforeHide`
 option with it, and only leaves if that resolves to `true`.
 
-This applies to `navigate()`, `back()`, and the browser's Back and Forward buttons. For Back and Forward, the browser has already
-moved by the time Page Manager knows, so it moves back again while it asks, then moves on again if confirmed.
+It asks whenever the page would be hidden, however that happens: by `navigate()`, `replace()`, `show()`, `back()`, or the
+browser's Back and Forward buttons, including jumping several entries at once. It doesn't ask when the page would only be
+[updated](#going-to-the-same-page), such as for another hash or query on the same page, as nothing is lost. `refresh()` updates
+the page, so doesn't ask either, unless the page was shown by `show()`, when it hides it to show the entry's own page.
+
+For Back and Forward, the browser has already moved by the time Page Manager knows, so it moves back again while it asks, then
+moves on again if confirmed. Pressing Back or Forward again while it asks moves back again, without asking twice.
+
+To skip asking, such as having just saved, pass `false` as the last argument: `navigate(url, data, false)`,
+`replace(url, data, false)`, `show(url, data, false)`, `refresh(false)` or `back(data, false)`.
 
 ### Leaving the app
 
@@ -455,11 +463,7 @@ with its own prompt instead. The app's dialog can't be used, as the browser won'
 - the browser shows its own wording, such as "Changes you made may not be saved". The message isn't shown
 - browsers only ask if the person has interacted with the page, such as by clicking or typing
 
-To skip asking, such as having just saved, use `navigate(url, data, false)` or `back(data, false)`.
-
-`replace()`, `show()` and `refresh()` don't ask.
-
-There are currently defects in asking when jumping several entries (B1), and after removing history (B2).
+`removeHistory()` doesn't ask, as you stay on the page.
 
 ## Signing in
 
@@ -664,9 +668,9 @@ This is useful for highlighting the current link in a menu, or recording page vi
 | `ready()` | Shows the first page, and starts following history |
 | `getPath(name, values)` | Builds a page's URL. `values` has its parameters, with query values under `query`, and the hash under `hash` |
 | `navigate(url, data, checkBeforeHide = true)` | Goes to a URL, adding a history entry. `url` can be `'goal'`, or just a hash. `data` must be [JSON](#data-must-be-json), here and below |
-| `replace(url, data)` | Goes to a URL, changing the current history entry |
-| `show(url, data)` | Shows a page without changing the URL or history |
-| `refresh()` | Updates the current page |
+| `replace(url, data, checkBeforeHide = true)` | Goes to a URL, changing the current history entry |
+| `show(url, data, checkBeforeHide = true)` | Shows a page without changing the URL or history |
+| `refresh(checkBeforeHide = true)` | Updates the current page |
 | `back(data, checkBeforeHide = true)` | Goes back an entry. `data` is added to the page's data |
 | `removeHistory(predicate)` | Removes history entries |
 | `purgeCache()` | Discards cached pages |
@@ -846,6 +850,11 @@ These need no changes, but an app might rely on how things used to work:
   again: by reloading, or returning to it across a page load. Previously the page got none.
 - **Leaving the app asks.** The browser now prompts before leaving the app when the current page's `beforeHide()` returns a
   message, whether or not the `beforeHide` option is set. The app's own dialog is no longer opened as the page unloads.
+- **`replace()` and `show()` ask about unsaved changes.** Like `navigate()`, they now call the page's `beforeHide()` and the
+  `beforeHide` option, and only go if confirmed. Pass `false` as the third argument not to ask, as for `navigate()`. A page
+  redirecting from `boot()` or `show()` isn't asked about, as no page is showing then.
+- **Going to the same page doesn't ask.** `navigate()` to another hash or query of the page which is showing, and Back and Forward
+  between such entries, no longer ask, as the page is updated rather than left.
 - **`page-manager.url-changed` fires once a page is showing.** It used to fire as soon as the URL changed, so it also fired for
   pages which redirected, and once for each entry `removeHistory()` rewrote. Apps recording page views from it will record
   fewer, and the event now comes after the page's `show()` rather than before.
@@ -895,6 +904,11 @@ Changes before 1.0 weren't recorded. From the 0.14 source, as well as everything
 - `page-manager.url-changed` no longer fires for pages which redirect, or for each entry `removeHistory()` rewrites (A18)
 - Redirecting by `show()` during the first page load, or calling `show()`, `refresh()` or `navigate('#hash')` then, no longer
   throws and breaks history (A16)
+- Jumping several entries back or forward from a page with unsaved changes keeps the address bar where it was while asking,
+  and if cancelled (B1)
+- Going back from a page with unsaved changes after removing history asks once and goes back one entry, rather than two (B2)
+- `replace()` and `show()` ask about unsaved changes (B11)
+- Pressing Back again while asking about unsaved changes no longer asks twice
 
 ### Earlier versions
 
