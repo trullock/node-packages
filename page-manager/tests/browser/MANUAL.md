@@ -39,7 +39,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Removing history](#removing-history) (13, 4 known to fail)
 - [Doing things in quick succession](#doing-things-in-quick-succession) (10)
 - [Caching](#caching) (7, 3 known to fail)
-- [Parameters](#parameters) (9, 3 known to fail)
+- [Parameters](#parameters) (11, 1 known to fail)
 - [Data passed to pages](#data-passed-to-pages) (13)
 
 ## Basics
@@ -3297,14 +3297,13 @@ Before router 2 this left the loading page up forever.
 
 ### A8: A parameter called event, on the first page
 
-**Known to fail.**
-
-Any link could have this in its query. Page manager's own event shouldn't be affected, as it's needed to go back.
+Any link could have this in its query. Page manager's own event shouldn't be affected. Parameters with Page Manager's reserved names are only in `opts.route.params`.
 
 1. Open a **new tab** (so that it has no history) and go to `/a?event=x`.
 2. **Check that:**
    - the address bar shows `/a?event=x`
    - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a?event=x` (`>` marks the current entry)
    - **Params** includes `event: "x"`
    - **Errors** is empty
 3. In **Links**, click `/b`.
@@ -3314,8 +3313,6 @@ Any link could have this in its query. Page manager's own event shouldn't be aff
    - **Visible pages** is only `a`, and that's the page you see
    - **Stack** is `>/a?event=x  /b` (`>` marks the current entry)
    - **Errors** is empty
-
-**What happened instead:** Going back causes an uncaught error, and page b stays. The parameter is taken for an existing event, so the original event is never recorded.
 
 ### A8-original: A parameter called originalEvent, on the first page
 
@@ -3334,8 +3331,6 @@ As A8. Page manager uses its own original event to recognise the first entry.
 
 ### A8-scroll: A parameter called scrollY
 
-**Known to fail.**
-
 Pages scroll to the position page manager gives them, which is for returning to where you were. A link shouldn't be able to set it.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -3347,8 +3342,6 @@ Pages scroll to the position page manager gives them, which is for returning to 
    - **Params** includes `scrollY: "400"`
    - **Scroll** is about 0
    - **Errors** is empty
-
-**What happened instead:** The page starts scrolled down by 400.
 
 ### P5: A parameter called route
 
@@ -3384,6 +3377,39 @@ Its other values are encoded, and a URL given to `navigate()` should be what the
    - **Errors** is empty
 
 **What happened instead:** The hash isn't encoded, so the entry's URL has a space where the address bar has `%20`.
+
+### P6: A parameter called error
+
+As A8. The error page is given the real error, whatever the URL says.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/crash?error=x` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/crash?error=x`
+   - **Visible pages** is only `error`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Error** is `crash`
+   - **Errors** is empty
+4. In **Commands**, type `/b?error=x` into the box and click **navigate(value)**.
+5. **Check that:**
+   - the address bar shows `/b?error=x`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `error: "x"`
+   - **Errors** is empty
+
+### P7: Data passed with a reserved name is refused
+
+As for parameters, data passed to `navigate()` can't use the names Page Manager uses for its own data.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, { event: 'mine' })**.
+3. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a` (`>` marks the current entry)
+   - **Refused** says `can't have a property called event`
+   - **Errors** is empty
 
 ## Data passed to pages
 

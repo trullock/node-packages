@@ -321,8 +321,13 @@ after a page load.
 Query parameters which appear more than once are arrays (`?tag=a&tag=b` gives `tag: ['a', 'b']`), and ones with no value are
 `null` (`?flag` gives `flag: null`).
 
-**Avoid parameters called `route`, `event`, `originalEvent`, `scrollY` or `error`**, including in query strings. At present
-they clash with Page Manager's own data, which breaks history (defect A8). This is to be fixed.
+### Reserved names
+
+`route`, `event`, `originalEvent`, `scrollY` and `error` are Page Manager's own data, so:
+
+- **Parameters** with these names, such as `?event=launch`, aren't added to `opts` directly. Read them from `opts.route.params`,
+  as in `opts.route.params.event`.
+- **Data** passed to `navigate()`, `replace()`, `show()` or `back()` can't use them: they throw a `TypeError`.
 
 ## Starting up
 
@@ -741,7 +746,7 @@ This includes breaking changes, so is intended to be released as 2.0.0.
 
 #### Upgrading from 1.x
 
-Work through these steps in order. Steps 1 to 6 are needed for the app to work. Step 7 is behaviour to check.
+Work through these steps in order. Steps 1 to 7 are needed for the app to work. Step 8 is behaviour to check.
 
 **1. Update the packages**
 
@@ -777,6 +782,9 @@ such as dates, class instances, functions, or objects which refer to themselves,
 value is the problem. Previously it was accepted, but came back changed after a reload, or stopped history being stored at all.
 Search the app for calls with a second argument, and pass ids or strings instead. See [Data must be JSON](#data-must-be-json).
 
+Data can't have properties called `route`, `event`, `originalEvent`, `scrollY` or `error` either, as Page Manager uses them,
+and passing such data also throws.
+
 **4. Register the error pages**
 
 | Page | Name, by default | Needed for |
@@ -804,12 +812,18 @@ Router 2 matches and builds URLs differently:
   and parameters called `hash`, `query` or `__proto__`.
 - **Case matters for caching.** `/things/AbC` and `/things/abc` are now separate pages.
 
-**6. Check pages which compare the action**
+**6. Check pages which read parameters with reserved names**
+
+URL parameters called `route`, `event`, `originalEvent`, `scrollY` or `error` are no longer copied onto `opts`, as they clashed
+with Page Manager's own data, and broke history. Pages which read one, such as `opts.event` meaning `?event=`, should read
+`opts.route.params.event` instead. See [Reserved names](#reserved-names).
+
+**7. Check pages which compare the action**
 
 `refresh()` now gives pages the `replace` action. Previously `opts.event.action` was `undefined` after a refresh. Pages which do
 something different for `replace`, such as skipping work, now do so on refresh as well.
 
-**7. Behaviour to check**
+**8. Behaviour to check**
 
 These need no changes, but an app might rely on how things used to work:
 
@@ -858,7 +872,8 @@ Changes before 1.0 weren't recorded. From the 0.14 source, as well as everything
 - Going back to the first entry after a reload, or across pages loaded by typing an address, shows the right page, with the
   stack in step (A2, A13)
 - Going back after signing in, when interrupted on a page load, goes back to the sign-in page's entry (A12)
-- A query parameter called `originalEvent` no longer breaks going back (part of A8)
+- URL parameters called `route`, `event`, `originalEvent`, `scrollY` or `error` no longer overwrite Page Manager's own data,
+  which broke going back, and let a link set the scroll position (A8)
 - Going forward after replacing an entry that isn't the last moves forward, rather than being treated as going back, and asks
   first if the page has unsaved changes (A3)
 - The browser asks before leaving the app with unsaved changes (A15)

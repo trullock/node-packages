@@ -85,8 +85,9 @@ started showing, unless the new navigation is showing it.
 ### `showPage(url, data, event, t)`
 
 1. Parse the route. With none, it's a `PageNotFoundError` (`showFailure`). `data.route.url` stays as requested.
-2. Copy route/query params onto `data`; set `data.route` and `data.event`. `data.originalEvent` is set only
-   if `data` has no event yet, so it records how a frame was first created.
+2. Copy route/query params onto `data`, except those named in `RESERVED_DATA`, which are Page Manager's own and only in
+   `data.route.params`. Set `data.route` and `data.event`. `data.originalEvent` is set only if it isn't already, so it records
+   how a frame was first created. `checkData` refuses passed data with reserved names.
 3. Await `pageInterrupt(routeResult)`. If it redirects, store `goal` and restart with the new URL and the
    **same event** and transition.
 4. `showRoute`. `getPage` gives the cached page, the promise of one already loading, or starts `loadPage` (template, clone,
@@ -198,7 +199,7 @@ redirect, as calling `navigate()` inside `show()` used to get stuck. Upgrading m
 - `path` keeps its case, so ids differing only by case have their own cached pages.
 - `getPath` takes query values as `{ query: { ... } }`, and throws for values it can't represent. It appends
   `values.hash` unencoded.
-- `hash`, `query` and `__proto__` can't be route params. Page Manager's own names aren't protected (A8).
+- `hash`, `query` and `__proto__` can't be route params. Page Manager's own names (`RESERVED_DATA`) aren't copied from params onto `data`.
 - Routes are matched first-registered-first among equal priorities, and duplicate names throw.
 
 ## Defects
@@ -211,7 +212,6 @@ fails until it's fixed, except B11, which is a documented limitation (see test U
 
 | # | Defect | Trigger and result | Reproduced |
 |---|---|---|---|
-| A8 | Params are copied over Page Manager's own data, in the same object | `?event=x`: `originalEvent` is never set, so `printStack` throws. `?scrollY=400`: the page starts scrolled down. `route` and `error` are overwritten the other way, hiding the params | Yes |
 | A16 | A page which redirects by `show()` during the first page load: `handleHistoryAction` sets `stack[stackPointer].page` with no stack yet | Load `/fail-show`: an uncaught error, and history doesn't work after it | Yes |
 | A18 | `page-manager.url-changed` fires for a page which redirects from `show()`, as its history entry is made before it's shown | Analytics record a view of a page nobody saw | Yes |
 

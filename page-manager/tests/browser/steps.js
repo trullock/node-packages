@@ -49,6 +49,7 @@ export const scrollTo = y => step(
 export const link = url => step(`In **Links**, click \`${url}\`.`, t => t.page.click(`#links a[href="${url}"]`));
 export const navigate = withValue('navigate', 'navigate(value)');
 export const navigateWithData = withValue('navigateWithData', 'navigate(value, { some: \'data\' })');
+export const navigateWithReserved = withValue('navigateWithReserved', 'navigate(value, { event: \'mine\' })');
 export const navigateWithDate = withValue('navigateWithDate', 'navigate(value, { when: new Date() })');
 export const navigateWithCycle = withValue('navigateWithCycle', 'navigate(value, data which refers to itself)');
 export const navigateToItemHash = withValue('navigateToItemHash', 'navigate(getPath(\'item\', { id: 1, hash: value }))');

@@ -180,6 +180,7 @@ const matches = value => frame => frame.data.route.path.startsWith(value);
 const commands = {
 	navigate: value => pageManager.navigate(value),
 	navigateWithData: value => pageManager.navigate(value, { some: 'data' }),
+	navigateWithReserved: value => pageManager.navigate(value, { event: 'mine' }),
 	navigateWithDate: value => pageManager.navigate(value, { when: new Date() }),
 	navigateWithCycle: value => { let data = { some: 'data' }; data.self = data; return pageManager.navigate(value, data); },
 	navigateToItemHash: value => pageManager.navigate(pageManager.getPath('item', { id: 1, hash: value })),

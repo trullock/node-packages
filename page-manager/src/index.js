@@ -150,6 +150,10 @@ function getPage(routeResult, data)
 	return loadingPages[key];
 }
 
+// Page Manager's own data, given to pages along with the parameters and data passed with a navigation, which mustn't be
+// overwritten by them
+const RESERVED_DATA = ['route', 'event', 'originalEvent', 'scrollY', 'error'];
+
 // beyond this many navigations, each taking over from the last before it finished, a page is assumed to be redirecting in
 // circles
 const MAX_TAKEOVERS = 10;
@@ -215,14 +219,16 @@ async function showPage(url, data, event, t)
 	if (routeResult == null)
 	{
 		data.route = { url, path: url.split(/[?#]/)[0], name: null, params: {} };
-		if (!data.event)
+		if (!data.originalEvent)
 			data.originalEvent = event;
 		data.event = event;
 		return showFailure(new PageNotFoundError(`Can't find page: '${url}'`), null, url, data, event, t);
 	}
 
+	// parameters with these names are only in data.route.params
 	for (let key in routeResult.params)
-		data[key] = routeResult.params[key];
+		if (!RESERVED_DATA.includes(key))
+			data[key] = routeResult.params[key];
 
 	data.route = {
 		url: url,
@@ -230,7 +236,7 @@ async function showPage(url, data, event, t)
 		name: routeResult.name,
 		params: routeResult.params
 	};
-	if(!data.event)
+	if(!data.originalEvent)
 		data.originalEvent = event;
 	data.event = event;
 
@@ -889,6 +895,10 @@ function checkData(data, method)
 	// page manager adds the route, event and parameters to it
 	if (data != null && (typeof data != 'object' || Array.isArray(data)))
 		fail('data', 'not an object');
+
+	for (let key of RESERVED_DATA)
+		if (data != null && Object.hasOwn(data, key))
+			throw new TypeError(`Data passed to ${method}() can't have a property called ${key}, as Page Manager uses it. Reserved names are ${RESERVED_DATA.join(', ')}.`);
 
 	check(data, 'data', []);
 }

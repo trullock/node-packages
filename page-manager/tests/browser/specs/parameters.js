@@ -43,11 +43,10 @@ scenario({
 
 scenario({
 	id: 'A8', title: 'A parameter called event, on the first page',
-	why: 'Any link could have this in its query. Page manager\'s own event shouldn\'t be affected, as it\'s needed to go back.',
-	now: 'Going back causes an uncaught error, and page b stays. The parameter is taken for an existing event, so the original event is never recorded.',
+	why: 'Any link could have this in its query. Page manager\'s own event shouldn\'t be affected. Parameters with Page Manager\'s reserved names are only in \`opts.route.params\`.',
 	steps: [
 		s.open('/a?event=x'),
-		s.expect({ url: '/a?event=x', page: 'a', params: { event: 'x' }, frameUrl: null }),
+		s.expect({ url: '/a?event=x', page: 'a', params: { event: 'x' }, stack: ['>/a?event=x'] }),
 		s.link('/b'),
 		s.back(),
 		s.expect({ url: '/a?event=x', page: 'a', stack: ['>/a?event=x', '/b'] })
@@ -68,7 +67,6 @@ scenario({
 scenario({
 	id: 'A8-scroll', title: 'A parameter called scrollY',
 	why: 'Pages scroll to the position page manager gives them, which is for returning to where you were. A link shouldn\'t be able to set it.',
-	now: 'The page starts scrolled down by 400.',
 	steps: [
 		s.open('/a'),
 		s.navigate('/b?scrollY=400'),
@@ -96,5 +94,27 @@ scenario({
 		s.open('/a'),
 		s.navigateToItemHash('a b'),
 		s.expect({ url: '/item/1#a%20b', page: 'item', stack: ['/a', '>/item/1#a%20b'] })
+	]
+});
+
+scenario({
+	id: 'P6', title: 'A parameter called error',
+	why: 'As A8. The error page is given the real error, whatever the URL says.',
+	steps: [
+		s.open('/a'),
+		s.navigate('/crash?error=x'),
+		s.expect({ url: '/crash?error=x', page: 'error', error: 'crash' }),
+		s.navigate('/b?error=x'),
+		s.expect({ url: '/b?error=x', page: 'b', params: { error: 'x' } })
+	]
+});
+
+scenario({
+	id: 'P7', title: 'Data passed with a reserved name is refused',
+	why: 'As for parameters, data passed to \`navigate()\` can\'t use the names Page Manager uses for its own data.',
+	steps: [
+		s.open('/a'),
+		s.navigateWithReserved('/b'),
+		s.expect({ url: '/a', page: 'a', refused: "can't have a property called event", stack: ['>/a'] })
 	]
 });
