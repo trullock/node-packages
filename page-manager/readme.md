@@ -393,6 +393,10 @@ left in history. Clicking a second link before the first has loaded, for example
 
 This is also how pages [redirect](#redirecting).
 
+The same applies during the first page load, before any page has been shown. A link clicked, or `navigate()` or `replace()`
+called, takes the place of the page loading, and `show()` shows its page in place of the page loading, keeping the URL. Calling
+`refresh()` starts the page load again.
+
 ### Going to the same page
 
 Going to another URL for the page which is showing updates it, rather than hiding and showing it. This is what happens when
@@ -520,8 +524,6 @@ so the redirecting page is never shown, and isn't left in history: going back fr
 other page while leaving the redirecting page's URL in the address bar.
 
 This works however the page was reached: by `navigate()`, `replace()`, `show()`, `refresh()`, back, forward or a page load.
-
-There is currently a defect in redirecting by `show()` during the first page load, which breaks history (A16).
 
 The page must return after redirecting, as code after `replace()` still runs. If pages keep redirecting, such as a page
 redirecting to itself, the error page is shown after 10 navigations in a row have each taken over from the last.
@@ -891,6 +893,8 @@ Changes before 1.0 weren't recorded. From the 0.14 source, as well as everything
   Such data is now refused when passed, and anything a page adds to its data which can't be stored is left out
 - Data no longer comes back changed after a page load, as only JSON is accepted (B12)
 - `page-manager.url-changed` no longer fires for pages which redirect, or for each entry `removeHistory()` rewrites (A18)
+- Redirecting by `show()` during the first page load, or calling `show()`, `refresh()` or `navigate('#hash')` then, no longer
+  throws and breaks history (A16)
 
 ### Earlier versions
 

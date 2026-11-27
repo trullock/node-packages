@@ -381,7 +381,6 @@ scenario({
 scenario({
 	id: 'A16', title: 'Redirecting by show() on a page load',
 	why: 'As E6, when arriving directly. The page shown in place should be recorded like any other.',
-	now: 'An uncaught error, "Cannot set properties of undefined", as page manager has no stack entry for the page load yet. The page shows, but history doesn\'t work after it.',
 	steps: [
 		s.open('/fail-show'),
 		s.expect({ url: '/fail-show', page: 'a', stack: ['>/fail-show'] }),
@@ -419,5 +418,62 @@ scenario({
 		s.clearLog(),
 		s.link('/fail-push'),
 		s.expect({ url: '/forbidden', page: 'forbidden', events: ['/forbidden'] })
+	]
+});
+
+scenario({
+	id: 'A16-history', title: 'Redirecting by show() on a page load, with history',
+	why: 'As A16, with entries before the page load.',
+	steps: [
+		s.open('/b'),
+		s.typeUrl('/fail-show'),
+		s.expect({ url: '/fail-show', page: 'a', stack: ['/b', '>/fail-show'] }),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', stack: ['>/b', '/fail-show'] })
+	]
+});
+
+scenario({
+	id: 'A16-show', title: 'show() during the first page load',
+	why: 'The page load hasn\'t finished, so isn\'t recorded yet. \`show()\` takes over from it, and its entry should be recorded with the page shown.',
+	steps: [
+		s.quickly(s.open('/slow-load'), s.show('/b')),
+		s.pause(1500),
+		s.expect({ url: '/slow-load', page: 'b', stack: ['>/slow-load'] }),
+		s.link('/c'),
+		s.back(),
+		s.expect({ url: '/slow-load', page: 'slow-load', stack: ['>/slow-load', '/c'] })
+	]
+});
+
+scenario({
+	id: 'A16-refresh', title: 'refresh() during the first page load',
+	why: 'There\'s no entry to refresh yet, so the page load starts again.',
+	steps: [
+		s.quickly(s.open('/slow-load'), s.refresh()),
+		s.pause(1500),
+		s.expect({ url: '/slow-load', page: 'slow-load', stack: ['>/slow-load'], dom: { 'slow-load': 1 } })
+	]
+});
+
+scenario({
+	id: 'A16-hash', title: 'Navigating to just a hash during the first page load',
+	why: 'The hash goes with the URL in the address bar. As a navigation during the load, it takes the load\'s place.',
+	steps: [
+		s.quickly(s.open('/slow-load'), s.navigate('#one')),
+		s.pause(1500),
+		s.expect({ url: '/slow-load#one', page: 'slow-load', stack: ['>/slow-load#one'], params: { hash: 'one' } })
+	]
+});
+
+scenario({
+	id: 'A16-link', title: 'A link during the first page load',
+	why: 'As A16-hash. The link takes the load\'s place, as the page loading was never shown.',
+	steps: [
+		s.quickly(s.open('/slow-load'), s.link('/b')),
+		s.pause(1500),
+		s.expect({ url: '/b', page: 'b', stack: ['>/b'] }),
+		s.reload(),
+		s.expect({ url: '/b', page: 'b', stack: ['>/b'] })
 	]
 });

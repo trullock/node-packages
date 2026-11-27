@@ -64,6 +64,13 @@ export function getPath(name, values) {
 }
 
 export function refresh() {
+	// during the first page load, there's no entry yet, so the load starts again
+	if (transition?.event.action == 'load' && !transition.done)
+	{
+		let url = currentUrl();
+		return go(url, restoreData(url), { action: 'load', distance: 0 });
+	}
+
 	let frame = stack[stackPointer];
 	// a replace, as far as the page is concerned, but history stays as it is
 	return go(frame.data.route.url, frame.data, { action: 'replace', distance: 0, refresh: true });
@@ -193,6 +200,10 @@ function beginTransition(url, event)
 		previous.superseded = true;
 		takeovers = previous.takeovers + 1;
 
+		// show() doesn't change history, but the page load's entry still needs recording, with the page shown as its page
+		if (event.action == 'show' && previous.event.action == 'load')
+			event = { ...event, overLoad: previous.data };
+
 		if (event.action == 'push' || event.action == 'replace')
 		{
 			// the browser made an entry for the page load, which this takes over
@@ -229,6 +240,8 @@ function go(url, data, event)
 async function showPage(url, data, event, t)
 {
 	data = data || {};
+	// what the navigation would record, for one which takes over from it
+	t.data = data;
 
 	var routeResult = router.parse(url);
 	if (routeResult == null)
@@ -568,7 +581,10 @@ async function handleHistoryAction(event, url, data, page) {
 	// the entry keeps its url and data, so that returning to it shows its own page again
 	else if (event.action == 'show')
 	{
-		stack[stackPointer].page = page;
+		if (event.overLoad)
+			completeLoad(event.overLoad, page);
+		else if (stack[stackPointer])
+			stack[stackPointer].page = page;
 	}
 }
 
@@ -838,6 +854,12 @@ export async function ready()
 	}
 }
 
+// the url in the address bar, as a path with any query and hash
+function currentUrl()
+{
+	return window.location.pathname + window.location.search + window.location.hash;
+}
+
 // Keeps the stack for the next page load. History entries can only be read one at a time, as they're visited, so session
 // storage is the only place to keep the whole of it
 function storeStack()
@@ -925,9 +947,9 @@ function expandOnlyHash(url)
 {
 	if(url.startsWith('#'))
 	{
-		// the current url, with any hash it has replaced by this one
-		let currentUrl = stack[stackPointer].data.route.url;
-		return currentUrl.split('#')[0] + url;
+		// the current url, with any hash it has replaced by this one. During the first page load there's no entry yet
+		let current = stack[stackPointer]?.data.route.url ?? currentUrl();
+		return current.split('#')[0] + url;
 	}
 
 	return url;

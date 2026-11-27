@@ -33,7 +33,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Replacing](#replacing) (8)
 - [Staying on the same page](#staying-on-the-same-page) (21)
 - [Reloading and page loads](#reloading-and-page-loads) (17)
-- [Redirects and failures](#redirects-and-failures) (37, 2 known to fail)
+- [Redirects and failures](#redirects-and-failures) (42, 1 known to fail)
 - [Unsaved changes](#unsaved-changes) (23, 2 known to fail)
 - [Signing in](#signing-in) (12)
 - [Removing history](#removing-history) (15, 4 known to fail)
@@ -1930,8 +1930,6 @@ The browser has already moved to the entry, so a redirect by `replace()` replace
 
 ### A16: Redirecting by show() on a page load
 
-**Known to fail.**
-
 As E6, when arriving directly. The page shown in place should be recorded like any other.
 
 1. Open a **new tab** (so that it has no history) and go to `/fail-show`.
@@ -1947,8 +1945,6 @@ As E6, when arriving directly. The page shown in place should be recorded like a
    - **Visible pages** is only `a`, and that's the page you see
    - **Stack** is `>/fail-show  /b` (`>` marks the current entry)
    - **Errors** is empty
-
-**What happened instead:** An uncaught error, "Cannot set properties of undefined", as page manager has no stack entry for the page load yet. The page shows, but history doesn't work after it.
 
 ### A18: A page which redirects doesn't count as a URL change
 
@@ -1988,6 +1984,95 @@ As A18.
    - **Visible pages** is only `forbidden`, and that's the page you see
    - the **Stack** entry marked `>` is the same as the address bar
    - **url-changed events** are `/forbidden`
+   - **Errors** is empty
+
+### A16-history: Redirecting by show() on a page load, with history
+
+As A16, with entries before the page load.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In the same tab, type `/fail-show` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+3. **Check that:**
+   - the address bar shows `/fail-show`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/b  >/fail-show` (`>` marks the current entry)
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /fail-show` (`>` marks the current entry)
+   - **Errors** is empty
+
+### A16-show: show() during the first page load
+
+The page load hasn't finished, so isn't recorded yet. `show()` takes over from it, and its entry should be recorded with the page shown.
+
+1. Do the following **quickly**, all within half a second, before the first has finished:
+   - Open a **new tab** (so that it has no history) and go to `/slow-load`.
+   - In **Commands**, type `/b` into the box and click **show(value)**.
+2. Wait about 1.5 seconds.
+3. **Check that:**
+   - the address bar shows `/slow-load`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/slow-load` (`>` marks the current entry)
+   - **Errors** is empty
+4. In **Links**, click `/c`.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/slow-load`
+   - **Visible pages** is only `slow-load`, and that's the page you see
+   - **Stack** is `>/slow-load  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### A16-refresh: refresh() during the first page load
+
+There's no entry to refresh yet, so the page load starts again.
+
+1. Do the following **quickly**, all within half a second, before the first has finished:
+   - Open a **new tab** (so that it has no history) and go to `/slow-load`.
+   - Click **refresh()**.
+2. Wait about 1.5 seconds.
+3. **Check that:**
+   - the address bar shows `/slow-load`
+   - **Visible pages** is only `slow-load`, and that's the page you see
+   - **Stack** is `>/slow-load` (`>` marks the current entry)
+   - **Pages in DOM** has `"slow-load": 1`
+   - **Errors** is empty
+
+### A16-hash: Navigating to just a hash during the first page load
+
+The hash goes with the URL in the address bar. As a navigation during the load, it takes the load's place.
+
+1. Do the following **quickly**, all within half a second, before the first has finished:
+   - Open a **new tab** (so that it has no history) and go to `/slow-load`.
+   - In **Commands**, type `#one` into the box and click **navigate(value)**.
+2. Wait about 1.5 seconds.
+3. **Check that:**
+   - the address bar shows `/slow-load#one`
+   - **Visible pages** is only `slow-load`, and that's the page you see
+   - **Stack** is `>/slow-load#one` (`>` marks the current entry)
+   - **Params** includes `hash: "one"`
+   - **Errors** is empty
+
+### A16-link: A link during the first page load
+
+As A16-hash. The link takes the load's place, as the page loading was never shown.
+
+1. Do the following **quickly**, all within half a second, before the first has finished:
+   - Open a **new tab** (so that it has no history) and go to `/slow-load`.
+   - In **Links**, click `/b`.
+2. Wait about 1.5 seconds.
+3. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b` (`>` marks the current entry)
+   - **Errors** is empty
+4. Press the browser's **Reload** button (F5).
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b` (`>` marks the current entry)
    - **Errors** is empty
 
 ## Unsaved changes

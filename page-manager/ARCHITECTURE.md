@@ -74,6 +74,7 @@ same navigation, such as for an interrupt, call `showPage` with the same transit
 | `push`, not yet `recorded` | `push` |
 | `push`, `recorded` | `replace`, of the entry the push added |
 | `replace` | `replace` |
+| `load`, taken over by `show` | `show`, with `overLoad`: the unfinished load's data, which `handleHistoryAction` records with `completeLoad`, as the page load's entry has no frame yet |
 | `back`, `fwd`, `show` | Unchanged |
 
 This is how pages redirect, by calling `replace()` or `navigate()` from `boot()` or `show()`, and how quick clicks work.
@@ -212,9 +213,7 @@ fails until it's fixed, except B11, which is a documented limitation (see test U
 
 ### A: likely in normal use
 
-| # | Defect | Trigger and result | Reproduced |
-|---|---|---|---|
-| A16 | A page which redirects by `show()` during the first page load: `handleHistoryAction` sets `stack[stackPointer].page` with no stack yet | Load `/fail-show`: an uncaught error, and history doesn't work after it | Yes |
+None outstanding.
 
 ### B: less likely
 
