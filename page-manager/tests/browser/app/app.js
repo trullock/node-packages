@@ -155,10 +155,30 @@ add('crash-update', '/crash-update', { update() { throw new Error('crash in upda
 add('fail-to-crash', '/fail-to-crash', redirect('replace', '/crash'));
 add('loop', '/loop', redirect('replace', '/loop'));
 
+// pages using Page Manager's own base class, rather than the test app's
+function addPlain(name, route, title)
+{
+	pageManager.registerPage({
+		name,
+		route,
+		loadMarkup: () => { let $div = document.createElement('div'); $div.style.display = 'none'; $div.innerHTML = `<h1>${name}</h1>`; return $div; },
+		pageClass: class extends pageManager.Page {
+			constructor($page) {
+				super($page);
+				$page.dataset.page = name;
+				if (title)
+					this.title = title;
+			}
+		}
+	});
+}
+addPlain('plain', '/plain', 'Plain page');
+addPlain('untitled', '/untitled');
+
 // --- panel ---
 
 const links = ['/', '/a', '/b', '/c', '/d', '/item/1', '/item/2', '/item/AbC', '/item/aBc', '/shared/1', '/shared/2', '/multi/one', '/multi/two/2', '/lazy',
-	'/filters', '/wizard/1', '/wizard/2', '/wizard/3', '/slow1', '/slow2', '/slow3', '/slow-load', '/slow-show', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/redirect-boot', '/missing', '/missing-boot', '/denied', '/crash', '/crash-boot', '/crash-update', '/fail-to-crash', '/loop', '/nowhere', '/a/'];
+	'/filters', '/plain', '/untitled', '/wizard/1', '/wizard/2', '/wizard/3', '/slow1', '/slow2', '/slow3', '/slow-load', '/slow-show', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/redirect-boot', '/missing', '/missing-boot', '/denied', '/crash', '/crash-boot', '/crash-update', '/fail-to-crash', '/loop', '/nowhere', '/a/'];
 $('#links').innerHTML = links.map(url => `<a href="${url}">${url}</a>`).join(' ');
 
 document.addEventListener('click', e => {
@@ -246,7 +266,7 @@ function getState()
 	$pages.forEach($page => domCounts[$page.dataset.page] = (domCounts[$page.dataset.page] || 0) + 1);
 	let stack = readStack();
 	let $page = $visible.find($page => $page.dataset.page != 'loading');
-	let params = $page?.querySelector('.params').textContent;
+	let params = $page?.querySelector('.params')?.textContent;
 
 	return {
 		url: location.pathname + location.search + location.hash,
@@ -256,7 +276,7 @@ function getState()
 		pointer: stack.pointer,
 		stackError: stack.error,
 		params: params ? JSON.parse(params) : null,
-		boot: $page?.querySelector('.boot').textContent ?? null,
+		boot: $page?.querySelector('.boot')?.textContent ?? null,
 		error: $page?.querySelector('.error')?.textContent ?? null,
 		// data passed to navigate(), and so on, rather than from the url
 		some: $page ? pages.get($page)?.data?.some ?? null : null,

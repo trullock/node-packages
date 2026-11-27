@@ -1,5 +1,7 @@
 import Router from '@trullock/router';
 
+export { default as Page } from './page.js';
+
 let pageCache = {},
 	pageTemplateCache = {},
 	stack = [],
@@ -561,13 +563,20 @@ async function doShow(page, data) {
 	window.scroll(0, 0);
 
 	await Promise.resolve(page.show(data));
-	document.title = page.title;
+	setTitle(page);
+}
+
+// a page with no title leaves the tab's as it is
+function setTitle(page)
+{
+	if (page.title != null)
+		document.title = page.title;
 }
 
 async function doUpdate(page, data) {
 
 	await Promise.resolve(page.update(data));
-	document.title = page.title
+	setTitle(page);
 }
 
 function getNewUid()

@@ -148,3 +148,27 @@ scenario({
 		s.expect({ url: '/a/', page: 'error-404', stack: ['/b', '/nowhere', '>/a/'], calls: ['hide error-404', 'show error-404 (push)'] })
 	]
 });
+
+scenario({
+	id: 'N10', title: 'Pages can extend Page Manager\'s own Page class',
+	why: '\`Page\` is exported, as a base class which shows and hides the page, and sets its title.',
+	steps: [
+		s.open('/a'),
+		s.link('/plain'),
+		s.expect({ url: '/plain', page: 'plain', title: 'Plain page', stack: ['/a', '>/plain'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', title: 'Page a' }),
+		s.forward(),
+		s.expect({ url: '/plain', page: 'plain', title: 'Plain page' })
+	]
+});
+
+scenario({
+	id: 'N11', title: 'A page with no title leaves the tab\'s title as it was',
+	why: '\`Page\`\'s title is null unless set. The tab shouldn\'t then say "null".',
+	steps: [
+		s.open('/a'),
+		s.link('/untitled'),
+		s.expect({ url: '/untitled', page: 'untitled', title: 'Page a' })
+	]
+});
