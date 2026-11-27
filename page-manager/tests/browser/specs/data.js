@@ -143,3 +143,18 @@ scenario({
 		s.expect({ url: '/b', page: 'b', when: 'Date' })
 	]
 });
+
+scenario({
+	id: 'A17', title: 'Data which can\'t be stored doesn\'t lose history',
+	why: 'Data can be anything, including objects which refer to themselves, as some database objects do. If it can\'t be stored for page loads, the rest of history still should be.',
+	now: 'The stack isn\'t stored at all, so after a reload page manager has forgotten everything else. Going back then changes the URL but not the page.',
+	steps: [
+		s.open('/a'),
+		s.navigateWithCycle('/b'),
+		s.link('/c'),
+		s.reload(),
+		s.expect({ url: '/c', page: 'c', stack: ['/a', '/b', '>/c'] }),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b', '/c'] })
+	]
+});

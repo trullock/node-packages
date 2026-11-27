@@ -124,6 +124,7 @@ for (let name of ['a', 'b', 'c', 'd'])
 for (let name of ['slow1', 'slow2', 'slow3'])
 	add(name, '/' + name, { slowHide: 800 });
 add('slow-load', '/slow-load', { slowLoad: 800 });
+add('slow-show', '/slow-show', { show: () => wait(800) });
 add('item', '/item/{id}');
 add('shared', '/shared/{id}', { options: { cacheMarkupBy: 'route' } });
 add('multi', { 'multi-one': '/multi/one', 'multi-two': '/multi/two/{id}' });
@@ -153,7 +154,7 @@ add('loop', '/loop', redirect('replace', '/loop'));
 // --- panel ---
 
 const links = ['/', '/a', '/b', '/c', '/d', '/item/1', '/item/2', '/item/AbC', '/item/aBc', '/shared/1', '/shared/2', '/multi/one', '/multi/two/2', '/lazy',
-	'/filters', '/slow1', '/slow2', '/slow3', '/slow-load', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/redirect-boot', '/missing', '/missing-boot', '/denied', '/crash', '/crash-boot', '/crash-update', '/fail-to-crash', '/loop', '/nowhere', '/a/'];
+	'/filters', '/slow1', '/slow2', '/slow3', '/slow-load', '/slow-show', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/redirect-boot', '/missing', '/missing-boot', '/denied', '/crash', '/crash-boot', '/crash-update', '/fail-to-crash', '/loop', '/nowhere', '/a/'];
 $('#links').innerHTML = links.map(url => `<a href="${url}">${url}</a>`).join(' ');
 
 document.addEventListener('click', e => {
@@ -178,6 +179,8 @@ const commands = {
 	navigate: value => pageManager.navigate(value),
 	navigateWithData: value => pageManager.navigate(value, { some: 'data' }),
 	navigateWithDate: value => pageManager.navigate(value, { when: new Date() }),
+	navigateWithCycle: value => { let data = { some: 'data' }; data.self = data; return pageManager.navigate(value, data); },
+	navigateToItemHash: value => pageManager.navigate(pageManager.getPath('item', { id: 1, hash: value })),
 	replace: value => pageManager.replace(value),
 	show: value => pageManager.show(value),
 	hash: value => { location.hash = value; },
@@ -215,7 +218,8 @@ function readStack()
 		pointer: Number(/-?\d+/.exec(lines[0])[0]),
 		error,
 		frames: lines.slice(1).map(line => {
-			let [, current, uid, url, action] = /^(->)?\s*UID: (\S+) URL: (\S+) action: (\S+)/.exec(line);
+			// urls can contain spaces, if something has given page manager one unencoded
+			let [, current, uid, url, action] = /^(->)?\s*UID: (\S+) URL: (.*?) action: (\S+)/.exec(line);
 			return { current: !!current, uid, url, action };
 		})
 	};

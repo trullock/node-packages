@@ -377,3 +377,28 @@ scenario({
 		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b', '/c'] })
 	]
 });
+
+scenario({
+	id: 'A16', title: 'Redirecting by show() on a page load',
+	why: 'As E6, when arriving directly. The page shown in place should be recorded like any other.',
+	now: 'An uncaught error, "Cannot set properties of undefined", as page manager has no stack entry for the page load yet. The page shows, but history doesn\'t work after it.',
+	steps: [
+		s.open('/fail-show'),
+		s.expect({ url: '/fail-show', page: 'a', stack: ['>/fail-show'] }),
+		s.link('/b'),
+		s.back(),
+		s.expect({ url: '/fail-show', page: 'a', stack: ['>/fail-show', '/b'] })
+	]
+});
+
+scenario({
+	id: 'A18', title: 'A page which redirects doesn\'t count as a URL change',
+	why: 'Apps use \`page-manager.url-changed\` to record page views, so it should only fire for pages which are shown.',
+	now: 'It fires for the redirecting page as well as the page redirected to, as its history entry is made before it\'s shown.',
+	steps: [
+		s.open('/b'),
+		s.clearLog(),
+		s.link('/fail-replace-a'),
+		s.expect({ url: '/a', page: 'a', events: ['/a'] })
+	]
+});

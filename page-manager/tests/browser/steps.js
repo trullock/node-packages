@@ -50,6 +50,8 @@ export const link = url => step(`In **Links**, click \`${url}\`.`, t => t.page.c
 export const navigate = withValue('navigate', 'navigate(value)');
 export const navigateWithData = withValue('navigateWithData', 'navigate(value, { some: \'data\' })');
 export const navigateWithDate = withValue('navigateWithDate', 'navigate(value, { when: new Date() })');
+export const navigateWithCycle = withValue('navigateWithCycle', 'navigate(value, data which refers to itself)');
+export const navigateToItemHash = withValue('navigateToItemHash', 'navigate(getPath(\'item\', { id: 1, hash: value }))');
 export const replace = withValue('replace', 'replace(value)');
 export const show = withValue('show', 'show(value)');
 export const setHash = withValue('hash', 'location.hash = value');

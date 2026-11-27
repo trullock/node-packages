@@ -31,6 +31,8 @@
 			<button data-do="navigate">navigate(value)</button>
 			<button data-do="navigateWithData">navigate(value, { some: 'data' })</button>
 			<button data-do="navigateWithDate">navigate(value, { when: new Date() })</button>
+			<button data-do="navigateWithCycle">navigate(value, data which refers to itself)</button>
+			<button data-do="navigateToItemHash">navigate(getPath('item', { id: 1, hash: value }))</button>
 			<button data-do="replace">replace(value)</button>
 			<button data-do="show">show(value)</button>
 			<button data-do="hash">location.hash = value</button>

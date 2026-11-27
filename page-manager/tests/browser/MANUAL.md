@@ -33,14 +33,14 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Replacing](#replacing) (8)
 - [Staying on the same page](#staying-on-the-same-page) (21)
 - [Reloading and page loads](#reloading-and-page-loads) (17)
-- [Redirects and failures](#redirects-and-failures) (33, 1 known to fail)
+- [Redirects and failures](#redirects-and-failures) (35, 3 known to fail)
 - [Unsaved changes](#unsaved-changes) (23, 2 known to fail)
 - [Signing in](#signing-in) (12)
 - [Removing history](#removing-history) (13, 4 known to fail)
 - [Doing things in quick succession](#doing-things-in-quick-succession) (10)
 - [Caching](#caching) (7, 3 known to fail)
-- [Parameters](#parameters) (8, 2 known to fail)
-- [Data passed to pages](#data-passed-to-pages) (11, 1 known to fail)
+- [Parameters](#parameters) (9, 3 known to fail)
+- [Data passed to pages](#data-passed-to-pages) (12, 2 known to fail)
 
 ## Basics
 
@@ -1928,6 +1928,46 @@ The browser has already moved to the entry, so a redirect by `replace()` replace
    - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
    - **Errors** is empty
 
+### A16: Redirecting by show() on a page load
+
+**Known to fail.**
+
+As E6, when arriving directly. The page shown in place should be recorded like any other.
+
+1. Open a **new tab** (so that it has no history) and go to `/fail-show`.
+2. **Check that:**
+   - the address bar shows `/fail-show`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/fail-show` (`>` marks the current entry)
+   - **Errors** is empty
+3. In **Links**, click `/b`.
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/fail-show`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/fail-show  /b` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** An uncaught error, "Cannot set properties of undefined", as page manager has no stack entry for the page load yet. The page shows, but history doesn't work after it.
+
+### A18: A page which redirects doesn't count as a URL change
+
+**Known to fail.**
+
+Apps use `page-manager.url-changed` to record page views, so it should only fire for pages which are shown.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. Click **Clear log**.
+3. In **Links**, click `/fail-replace-a`.
+4. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **url-changed events** are `/a`
+   - **Errors** is empty
+
+**What happened instead:** It fires for the redirecting page as well as the page redirected to, as its history entry is made before it's shown.
+
 ## Unsaved changes
 
 A page's `beforeHide` can return a message, in which case the app asks whether to leave. Here it asks in a red dialog.
@@ -3329,6 +3369,22 @@ As A8. The route given to the page should be the real one.
    - the **Stack** entry marked `>` is the same as the address bar
    - **Errors** is empty
 
+### B13: getPath() encodes the hash
+
+**Known to fail.**
+
+Its other values are encoded, and a URL given to `navigate()` should be what the address bar shows, so that the entry's URL matches it.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `a b` into the box and click **navigate(getPath('item', { id: 1, hash: value }))**.
+3. **Check that:**
+   - the address bar shows `/item/1#a%20b`
+   - **Visible pages** is only `item`, and that's the page you see
+   - **Stack** is `/a  >/item/1#a%20b` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** The hash isn't encoded, so the entry's URL has a space where the address bar has `%20`.
+
 ## Data passed to pages
 
 Data passed to `navigate()`, `replace()` and so on belongs to that showing of the page, as the URL's parameters do. It's kept with the history entry, including across page loads, and a new navigation, even to the same URL, has its own. In the test app, the **navigate(value, { some: 'data' })** button passes data, and **Data (some)** shows what the page was given.
@@ -3545,3 +3601,27 @@ Data can be any value, such as a date. It's kept as it is when going back and fo
    - **Errors** is empty
 
 **What happened instead:** It comes back as a string. Across page loads, data is restored from JSON, which has no dates.
+
+### A17: Data which can't be stored doesn't lose history
+
+**Known to fail.**
+
+Data can be anything, including objects which refer to themselves, as some database objects do. If it can't be stored for page loads, the rest of history still should be.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `/b` into the box and click **navigate(value, data which refers to itself)**.
+3. In **Links**, click `/c`.
+4. Press the browser's **Reload** button (F5).
+5. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+**What happened instead:** The stack isn't stored at all, so after a reload page manager has forgotten everything else. Going back then changes the URL but not the page.

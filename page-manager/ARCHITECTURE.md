@@ -200,32 +200,18 @@ redirect, as calling `navigate()` inside `show()` used to get stuck. Upgrading m
 
 ## Defects
 
-**Yes** means reproduced in Chromium. **Read** means found by reading only. Each has tests with ids starting with its own in
-[tests/browser](tests/browser/README.md), except B6, B9 (see A13) and B11 (see U13, a documented limitation).
+Outstanding defects only: the readme's changelog lists those fixed. **Yes** means reproduced in Chromium, and **Read** means
+found by reading the code. Each reproduced defect has a test with its id in [tests/browser](tests/browser/README.md), which
+fails until it's fixed, except B11, which is a documented limitation (see test U13).
 
 ### A: likely in normal use
 
 | # | Defect | Trigger and result | Reproduced |
 |---|---|---|---|
-| A1 | ~~The 404 branch in `showPage` throws: an inner `let url` shadows the parameter~~ **Fixed**: an unknown url is a `PageNotFoundError`, shown by `showFailure` | Any unknown URL: navigating did nothing, a hard load stayed on the loading page | Yes |
-| A2 | ~~Null-state lookup matches the current frame once it has been refreshed~~ **Fixed** by tagging loaded entries (see A11) | `/a`, `/b`, refresh, Back: URL `/a`, page `/b` | Yes |
-| A3 | ~~`popstate` infers direction from uids~~ **Fixed**: it compares positions in the stack | `/a`, `/b`, `/c`, Back, `replace('/b?f=1')`, Forward: showed `/c`, with the pointer at `/a`. With `beforeHide`, the page didn't follow the URL and wasn't asked | Yes |
-| A4 | ~~Transitions overlap, and the pointer moves after async work~~ **Fixed**: a navigation takes over from an unfinished one (`beginTransition`), the pointer moves when the browser does, pages loading are shared (`loadingPages`) and showing waits for hiding (`hiding`) | Two quick Backs: pointer -1, two pages visible. Two quick navigates: two pages visible. The same new link twice: two frames and two instances | Yes |
-| A5 | ~~History rewrite reads `page.title` from frames with no page~~ **Fixed** | `/a` to `/d`, refresh, `replace('/c')`: was an uncaught error, URL `/a`, page `/c`, history unusable | Yes |
-| A6 | ~~A failed `show` with a `push` recovery leaves the failing entry~~ **Fixed**: redirects are navigations which take over, reusing the entry | Back retried the failing page, which pushed the error page again, forever | Yes |
-| A7 | ~~The `show` action doesn't update the frame's page~~ **Fixed**: `visible` records the page actually showing and its path, which the next navigation hides or updates | `PageShowError` without an action, or `show()`, then `navigate`: two pages were visible | Yes |
-| A8 | Params are copied over internal data | `?event=x`: `originalEvent` is never set, and a later Back throws. `?originalEvent=x` replaces it, which no longer matters, as frames aren't found by their event since A11 | Yes |
-| A9 | ~~`refresh()` passes `'replace'` rather than an event~~ **Fixed**: it passes `{ action: 'replace', refresh: true }`, and `handleHistoryAction` leaves history alone for a refresh | `data.event` was a string, so `event.action` was undefined in the page's `update` | Yes |
-| A10 | ~~`expandOnlyHash` drops the new hash~~ **Fixed** | `navigate('#y')` on `/a#x` went to `/a` | Yes |
-| A11 | ~~Hash changes by the browser create an entry with null state, taken for a load~~ **Fixed**: loaded entries are given uids, so a null-state `popstate` is a new entry, shown as a `push` | From `/b`, `location.hash = 'q'`: URL `/b#q`, page `/a` | Yes |
-| A12 | ~~Goal data carries its old event, so its frame looks like a load~~ **Fixed** by tagging loaded entries (see A11), as frames are no longer found by their event | Interrupted hard load, sign in, `goal`, Back: pointer and page stayed on the secure page | Yes |
-| A13 | ~~Back and forward across page loads lose entries~~ **Fixed** by tagging loaded entries (see A11) | Without the back/forward cache: `/a`, `/b`, hard load `/c`, `/d`, then Back and Forward through all: frame `/d` was lost, and reaching it threw | Yes |
-| A13-typed | ~~With null state, a page restored by the back/forward cache is assumed to be at pointer + 1, and one loaded afresh to be new~~ **Fixed** by tagging loaded entries (see A11) | Typed `/a`, `/b`, `/c`, then Back: pointer was beyond the end, or an entry added | Yes |
-| A14 | ~~Failed `show` skips `hideLoading`~~ **Fixed**: the page named by `errorPageName` is shown instead, or nothing if there isn't one | Any error other than a handled `PageShowError`: the loading page stayed up | Yes |
-| A15 | ~~Unload prompt calls `preventDefault` after `await`~~ **Fixed**: one `beforeunload` listener, added by `ready()`, calls `preventDefault` immediately if the current page's `beforeHide()` returns a message, without the app's dialog | Leaving the site with unsaved changes: no prompt | Yes |
-
-E7 and E8, related to A14, are **fixed**. After a failed back, the frame's page was forgotten, and the next popstate threw. After
-a failed page load there was no current frame, so `navigate` threw. Now the error page becomes the frame's page in both cases.
+| A8 | Params are copied over Page Manager's own data, in the same object | `?event=x`: `originalEvent` is never set, so `printStack` throws. `?scrollY=400`: the page starts scrolled down. `route` and `error` are overwritten the other way, hiding the params | Yes |
+| A16 | A page which redirects by `show()` during the first page load: `handleHistoryAction` sets `stack[stackPointer].page` with no stack yet | Load `/fail-show`: an uncaught error, and history doesn't work after it | Yes |
+| A17 | Storing the stack on `beforeunload` throws for data `JSON.stringify` can't handle, such as objects which refer to themselves, or `BigInt`s | `navigate(url, data)` with such data, then reload: everything but the current entry is forgotten, and Back changes the URL but not the page (see B9). One of the apps passes database objects as data | Yes |
+| A18 | `page-manager.url-changed` fires for a page which redirects from `show()`, as its history entry is made before it's shown | Analytics record a view of a page nobody saw | Yes |
 
 ### B: less likely
 
@@ -235,35 +221,19 @@ a failed page load there was no current frame, so `navigate` threw. Now the erro
 | B2 | `removeHistory` on a page with `beforeHide` leaves `handlingBeforeHide` set | The removal works, but the next Back goes two entries | Yes |
 | B3 | `modifyHistory` at pointer 0 calls `history.back()` | Leaves the app | Yes |
 | B4 | `modifyHistory` assumes the pointer is at the tail | URL `/d`, page `/c` | Yes |
-| B5 | Entry-1 workaround loads a second default page and leaves a frame with no `event` | `/`, then a page redirecting to `/` by `replace`: two root pages in the DOM, `printStack` throws | Yes |
-| B6 | `handleHistoryAction` isn't awaited by `showPage` | A collapse races `show`. No visible harm in these tests beyond A5 and B5 | Read |
-| B7 | `purgeCache` removes the loading page and pages still in use | The next `navigate` throws, with nothing visible | Yes |
-| B8 | ~~Two unknown URLs in a row share the 404 path, so the second gets `update`~~ **Fixed**: an error page is visible with no path, so is always hidden and shown again | Hidden by A1 | Yes |
-| B9 | A uid missing from the stack leaves pointer/context as `-1`/`null` | Throws, as in A13 | Yes |
-| B10 | ~~No `PageShowError` recovery for `replace`, `refresh`, `show`, or a `navigate` continued after `beforeHide`~~ **Fixed**, and `PageShowError` removed: redirects are navigations from `boot()`/`show()`, which work however the page was reached | Unhandled rejection | Yes |
-| B11 | `replace` and `refresh` ignore `beforeHide` | Documented limitation for `replace` | Yes |
+| B5 | The entry-1 workaround leaves a frame with no `event` or `originalEvent` | `/`, then a page redirecting to `/` by `replace`, or removing all but the current entry: `printStack` throws | Yes |
+| B6 | `handleHistoryAction` isn't awaited by `showRoute` | A collapse (`modifyHistory`) races `show`. No visible harm found | Read |
+| B7 | `purgeCache` removes the loading page and pages still in use | Nothing is visible, and the next navigation shows the error page | Yes |
+| B9 | A `popstate` for a uid missing from the stack is ignored | The URL changes but the page doesn't. Seen after A17 | Yes |
+| B11 | `replace()` and `refresh()` don't check `beforeHide` | Documented limitation | Yes |
 | B12 | Data passed with a navigation is restored across page loads from JSON in `sessionStorage`, so only JSON-safe values survive | `navigate(url, { when: new Date() })`, reload: `when` is a string. Functions and class instances are lost | Yes |
+| B13 | `getPath()` appends `values.hash` unencoded, although it encodes everything else | `getPath('item', { id: 1, hash: 'a b' })` gives `/item/1#a b`, so the entry's URL differs from the address bar's `#a%20b` | Yes |
 
-B12 could be fixed by keeping each entry's data in its own `history.state`, rather than in the stack stored in
-`sessionStorage`. History state is stored by structured clone, which keeps `Date`, `Map`, `Set`, typed arrays and so on. Class
-instances would still lose their class, and functions can't be stored at all: `replaceState` throws for them, so those would
-need leaving out. History state also has a size limit, in Firefox for example, so large data might not fit.
-
-### Checked and found to work
-
-Push, back and forward; `beforeHide` confirmed or cancelled over one entry; `back(data, false)`;
-`removeHistory` from the tail; path and route caching; hash navigation by `navigate`; interrupt then `goal` from a `push`;
-and a hard load of a page which redirects by `replace`, previously suspected of adding a frame with no browser entry.
-
-## Readme discrepancies
-
-- `Page` is imported from the package but is not exported.
-- `pageClassLoader` should be `loadPageClass`.
-- Some examples use the old `registerPage(name, route, class)` signature.
-- `pageInterrupt` reads `route.pageClass`; custom values are now in `routeResult.data.extra`.
-- `opts.hash` is also available as `opts.route.params.hash`.
-- Caching is described as per route; the default is per path.
-- The example `loadMarkup` writes to the internal `pageTemplateCache`, which apps cannot reach.
+A17 and B12 could both be fixed by keeping each entry's data in its own `history.state`, rather than in the stack stored in
+`sessionStorage`. History state is stored by structured clone, which keeps `Date`, `Map`, `Set`, typed arrays, objects which
+refer to themselves and so on. Class instances would still lose their class, and functions can't be stored at all:
+`replaceState` throws for them, so they'd need leaving out. History state also has a size limit, in Firefox for example, so
+large data might not fit. Whatever can't be stored should be left out, rather than losing everything.
 
 ## Testing
 

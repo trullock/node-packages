@@ -192,6 +192,8 @@ getPath('view-thing', { thingId: 1, query: { tab: 'history' } }); // '/things/1?
 getPath('view-thing', { thingId: 1, hash: 'comments' });          // '/things/1#comments'
 ```
 
+At present the hash isn't encoded, unlike the other values (defect B13), so avoid spaces and other special characters in it.
+
 ### Pages which must be registered
 
 | Page | Name, by default | Option to change it |
@@ -301,6 +303,9 @@ parameters do. So:
 Across page loads, the data comes from session storage, so only what survives conversion to JSON is restored. Strings,
 numbers, booleans, and arrays and plain objects of them are fine. Dates come back as strings, and functions and class
 instances aren't restored. Pass ids rather than objects where that matters. This is a known limitation, to be improved (B12).
+
+At present, data which can't be converted to JSON at all, such as objects which refer to themselves, stops Page Manager
+storing history, so after a reload it forgets every other entry (defect A17). Avoid passing such data until this is fixed.
 
 Query parameters which appear more than once are arrays (`?tag=a&tag=b` gives `tag: ['a', 'b']`), and ones with no value are
 `null` (`?flag` gives `flag: null`).
@@ -500,6 +505,9 @@ other page while leaving the redirecting page's URL in the address bar.
 
 This works however the page was reached: by `navigate()`, `replace()`, `show()`, `refresh()`, back, forward or a page load.
 
+There are currently defects in redirecting by `show()` during the first page load, which breaks history (A16), and in
+`page-manager.url-changed` firing for the redirecting page as well as the one redirected to (A18).
+
 The page must return after redirecting, as code after `replace()` still runs. If pages keep redirecting, such as a page
 redirecting to itself, the error page is shown after 10 navigations in a row have each taken over from the last.
 
@@ -624,6 +632,8 @@ window.addEventListener('page-manager.url-changed', e => {
 ```
 
 This is useful for highlighting the current link in a menu, or recording page views.
+
+At present it also fires for a page which redirects from `show()`, as well as the page redirected to (defect A18).
 
 ## API reference
 

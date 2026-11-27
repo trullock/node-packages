@@ -87,3 +87,14 @@ scenario({
 		s.expect({ url: '/a', page: 'a' })
 	]
 });
+
+scenario({
+	id: 'B13', title: 'getPath() encodes the hash',
+	why: 'Its other values are encoded, and a URL given to \`navigate()\` should be what the address bar shows, so that the entry\'s URL matches it.',
+	now: 'The hash isn\'t encoded, so the entry\'s URL has a space where the address bar has \`%20\`.',
+	steps: [
+		s.open('/a'),
+		s.navigateToItemHash('a b'),
+		s.expect({ url: '/item/1#a%20b', page: 'item', stack: ['/a', '>/item/1#a%20b'] })
+	]
+});
