@@ -24,6 +24,11 @@ export const typeUrl = url => step(
 	`In the same tab, type \`${url}\` after \`localhost:4571\` in the address bar and press Enter, which loads the page afresh.`,
 	t => t.page.goto(t.base + url).catch(e => { if (!/interrupted|ERR_ABORTED/.test(e.message)) throw e; }));
 
+export const visitOtherSite = () => step(
+	'In the same tab, type `https://example.com` in the address bar and press Enter, to visit another site.',
+	// another origin, as 127.0.0.1 is a different host to localhost
+	t => t.page.goto(t.base.replace('localhost', '127.0.0.1') + '/other-site'));
+
 export const reload = () => step('Press the browser\'s **Reload** button (F5).', t => t.page.reload());
 // not page.goBack, which waits for a page load that may never come
 export const back = () => step('Press the browser\'s **Back** button.', t => t.traverse(-1));
@@ -59,6 +64,7 @@ export const show = withValue('show', 'show(value)');
 export const setHash = withValue('hash', 'location.hash = value');
 export const removeHistory = withValue('remove', 'removeHistory(value)');
 export const removeOthers = button('removeAll', 'removeHistory(all but current)');
+export const finishWizard = button('finishWizard', 'navigate(\'/done\', removing /wizard/ entries)');
 export const refresh = button('refresh', 'refresh()');
 export const pmBack = button('back', 'back()');
 export const pmBackNoCheck = button('backNoCheck', 'back(data, false)');

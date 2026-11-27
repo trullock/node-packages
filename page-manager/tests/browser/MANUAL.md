@@ -33,10 +33,10 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Replacing](#replacing) (8)
 - [Staying on the same page](#staying-on-the-same-page) (21)
 - [Reloading and page loads](#reloading-and-page-loads) (17)
-- [Redirects and failures](#redirects-and-failures) (42, 1 known to fail)
+- [Redirects and failures](#redirects-and-failures) (42)
 - [Unsaved changes](#unsaved-changes) (30)
 - [Signing in](#signing-in) (12)
-- [Removing history](#removing-history) (15, 3 known to fail)
+- [Removing history](#removing-history) (28)
 - [Doing things in quick succession](#doing-things-in-quick-succession) (11)
 - [Caching](#caching) (7, 3 known to fail)
 - [Parameters](#parameters) (11, 1 known to fail)
@@ -1452,9 +1452,7 @@ It would leave two neighbouring entries for that page, so they're collapsed (see
 
 ### B5: Redirecting by replace(), to the first page
 
-**Known to fail.**
-
-As E4, where collapsing leaves just one entry. Both real apps redirect to `/` this way. The browser can't remove the second entry, so page manager leaves one for the default page ahead of it, but that shouldn't be otherwise noticeable.
+As E4, where collapsing leaves just one entry. Both real apps redirect to `/` this way. The first entry can only be replaced, so a copy of it is left ahead, which going forward to only updates.
 
 1. Open a **new tab** (so that it has no history) and go to `/`.
 2. In **Links**, click `/fail-replace`.
@@ -1476,8 +1474,6 @@ As E4, where collapsing leaves just one entry. Both real apps redirect to `/` th
    - **Visible pages** is only `root`, and that's the page you see
    - **Stack** is `>/  /a` (`>` marks the current entry)
    - **Errors** is empty
-
-**What happened instead:** There are two copies of the root page in the DOM, and the entry left ahead is incomplete, so the stack can't be printed.
 
 ### E5: Redirecting by navigate() reuses the entry
 
@@ -2893,7 +2889,7 @@ For comparison with G9.
 
 ## Removing history
 
-`removeHistory()` takes entries out of history, such as the steps of a wizard once it's finished. The browser can't do that directly, so page manager goes back to the first entry and adds the others again. In the test app, it removes entries whose path starts with the value.
+History can forget entries, such as the steps of a wizard once it's finished. `navigate(url, data, { removeHistory })` does so while going to the next page, and `removeHistory()` while staying on the current one. The browser can't remove entries, so Page Manager goes back to the last entry it keeps, and adds the rest again. In the test app, **removeHistory(value)** removes entries whose path starts with the value, and **navigate('/done', removing /wizard/ entries)** finishes the wizard.
 
 ### X1: Removing an entry from the middle
 
@@ -3009,7 +3005,7 @@ Everything should carry on as normal.
 
 ### X6: Removing all but the current entry
 
-The browser can't be left with just one entry once it has two, so an entry for the default page is left ahead. You should stay where you are, with nothing behind.
+You should stay where you are, with nothing behind. See B5-remove for what's left ahead.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/b`.
@@ -3020,11 +3016,9 @@ The browser can't be left with just one entry once it has two, so an entry for t
    - **Visible pages** is only `c`, and that's the page you see
    - **Errors** is empty
 
-### B5-remove: The entry left ahead is a proper one
+### B5-remove: Removing all but the current entry leaves a copy of it ahead
 
-**Known to fail.**
-
-Having removed all but the current entry, the entry left ahead should be complete, and going forward to it work.
+The first entry can only be replaced, and the entries after it only discarded by adding one, so a copy of the current entry is left ahead. It's the same page, so going forward to it only updates the page.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
 2. In **Links**, click `/b`.
@@ -3032,20 +3026,16 @@ Having removed all but the current entry, the entry left ahead should be complet
 4. **Check that:**
    - the address bar shows `/b`
    - **Visible pages** is only `b`, and that's the page you see
-   - **Stack** is `>/b  /` (`>` marks the current entry)
+   - **Stack** is `>/b  /b` (`>` marks the current entry)
    - **Errors** is empty
 5. Press the browser's **Forward** button.
 6. **Check that:**
-   - the address bar shows `/`
-   - **Visible pages** is only `root`, and that's the page you see
-   - **Stack** is `/b  >/` (`>` marks the current entry)
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/b  >/b` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** It's incomplete, so the stack can't be printed.
-
 ### B3: Removing an entry ahead, when at the first
-
-**Known to fail.**
 
 There's nowhere to go back to, as you're already at the first entry.
 
@@ -3056,15 +3046,11 @@ There's nowhere to go back to, as you're already at the first entry.
 5. **Check that:**
    - the address bar shows `/a`
    - **Visible pages** is only `a`, and that's the page you see
-   - the **Stack** entry marked `>` is `/a`
+   - **Stack** is `>/a  /a` (`>` marks the current entry)
    - the test app is still there (you haven't left it)
    - **Errors** is empty
 
-**What happened instead:** It goes back anyway, which leaves the app.
-
 ### B4: Removing an entry when not at the end
-
-**Known to fail.**
 
 You should stay on the current page, with the entries ahead still there.
 
@@ -3085,8 +3071,6 @@ You should stay on the current page, with the entries ahead still there.
    - **Visible pages** is only `d`, and that's the page you see
    - **Stack** is `/a  /c  >/d` (`>` marks the current entry)
    - **Errors** is empty
-
-**What happened instead:** The address bar and stack go to `/d`, the last entry, with page c still visible.
 
 ### X7: Removing history from a page with unsaved changes doesn't ask
 
@@ -3212,6 +3196,270 @@ Replacing with the previous entry's URL rewrites history, but it's one navigatio
    - **Visible pages** is only `b`, and that's the page you see
    - **Stack** is `/a  >/b` (`>` marks the current entry)
    - **url-changed events** are `/b`
+   - **Errors** is empty
+
+### W1: Finishing a wizard removes its steps
+
+The main use: once a wizard is finished, going back from its result should return to before the wizard, not through its steps.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/wizard/1`.
+3. In **Links**, click `/wizard/2`.
+4. In **Links**, click `/wizard/3`.
+5. Click **Clear log**.
+6. Click **navigate('/done', removing /wizard/ entries)**.
+7. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/a  >/done` (`>` marks the current entry)
+   - **url-changed events** are `/done`
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /done` (`>` marks the current entry)
+   - **Errors** is empty
+10. Press the browser's **Forward** button.
+11. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/a  >/done` (`>` marks the current entry)
+   - **Errors** is empty
+
+### W2: Finishing a wizard keeps the entries before it
+
+Only the steps are removed.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/wizard/1`.
+4. In **Links**, click `/wizard/2`.
+5. Click **navigate('/done', removing /wizard/ entries)**.
+6. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/a  /b  >/done` (`>` marks the current entry)
+   - **Errors** is empty
+7. Hold down the browser's **Back** button and choose the entry **2 places** back.
+8. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /done` (`>` marks the current entry)
+   - **Errors** is empty
+
+### W3: Finishing a wizard which started on the first page loaded
+
+Such as one opened from a link in an email. The first entry can only be replaced, so the result takes its place, and a copy of the result is left ahead, as nothing else can be.
+
+1. Open a **new tab** (so that it has no history) and go to `/wizard/1`.
+2. In **Links**, click `/wizard/2`.
+3. In **Links**, click `/wizard/3`.
+4. Click **navigate('/done', removing /wizard/ entries)**.
+5. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `>/done  /done` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Forward** button.
+7. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/done  >/done` (`>` marks the current entry)
+   - **Errors** is empty
+
+### W4: Finishing a wizard after a reload
+
+The pages of the earlier steps haven't been made since the reload.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/wizard/1`.
+3. In **Links**, click `/wizard/2`.
+4. Press the browser's **Reload** button (F5).
+5. Click **navigate('/done', removing /wizard/ entries)**.
+6. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/a  >/done` (`>` marks the current entry)
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /done` (`>` marks the current entry)
+   - **Errors** is empty
+
+### W5: Finishing a wizard from a step that isn't the last visited
+
+Having gone back a step, the steps ahead are discarded too, as with any navigation.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/wizard/1`.
+3. In **Links**, click `/wizard/2`.
+4. In **Links**, click `/wizard/3`.
+5. Press the browser's **Back** button.
+6. Click **navigate('/done', removing /wizard/ entries)**.
+7. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/a  >/done` (`>` marks the current entry)
+   - **Errors** is empty
+
+### W6: Finishing a wizard with nothing to remove
+
+It's an ordinary navigation.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Click **navigate('/done', removing /wizard/ entries)**.
+3. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/a  >/done` (`>` marks the current entry)
+   - **Errors** is empty
+
+### W7: Finishing a wizard from a step with unsaved changes asks first
+
+As any navigation. Nothing is removed if cancelled.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/wizard/1`.
+3. In **Links**, click `/dirty`.
+4. Click **navigate('/done', removing /wizard/ entries)**.
+5. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  /wizard/1  >/dirty` (`>` marks the current entry)
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+6. In the red dialog, click **Stay**.
+7. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  /wizard/1  >/dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+8. Click **navigate('/done', removing /wizard/ entries)**.
+9. In the red dialog, click **Leave**.
+10. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/a  /dirty  >/done` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### B14: Finishing a wizard whose first step was loaded by typing its address
+
+The entry to go back to was made by an earlier page load, so going back to it loads that page, which ends whatever Page Manager was doing. It carries on once that page has loaded.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In the same tab, type `/wizard/1` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+3. In **Links**, click `/wizard/2`.
+4. Click **navigate('/done', removing /wizard/ entries)**.
+5. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/a  >/done` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /done` (`>` marks the current entry)
+   - **Errors** is empty
+
+### W8: Finishing a wizard, every step of which is removed, across page loads
+
+As W3 and B14 together: the first entry is replaced, after going back to it loads its page.
+
+1. Open a **new tab** (so that it has no history) and go to `/wizard/1`.
+2. In the same tab, type `/wizard/2` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+3. In **Links**, click `/wizard/3`.
+4. Click **navigate('/done', removing /wizard/ entries)**.
+5. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `>/done  /done` (`>` marks the current entry)
+   - **Errors** is empty
+
+### X11: Removing history across page loads
+
+As B14, staying on the current page.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In the same tab, type `/b` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+3. In **Links**, click `/c`.
+4. In **Commands**, type `/b` into the box and click **removeHistory(value)**.
+5. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### X12: Removing history never goes back past another site
+
+Having visited another site, its entries are in the browser's history between the app's. Going back past them would load an earlier page of the app, which may not be able to carry on, and might leave the app on the other site. So entries before another site's are kept.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In the same tab, type `https://example.com` in the address bar and press Enter, to visit another site.
+3. In the same tab, type `/c` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+5. In **Commands**, type `/a` into the box and click **removeHistory(value)**.
+6. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  >/c` (`>` marks the current entry)
+   - the test app is still there (you haven't left it)
+   - **Errors** is empty
+
+### X13: Finishing a wizard after visiting another site part way through
+
+As X12. The steps after the other site are removed, and the first of those can only be replaced, so a copy of the result is left ahead. The step before the other site is out of reach, so is kept.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/wizard/1`.
+4. In the same tab, type `https://example.com` in the address bar and press Enter, to visit another site.
+5. In the same tab, type `/wizard/2` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+6. In **Links**, click `/wizard/3`.
+7. Click **navigate('/done', removing /wizard/ entries)**.
+8. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/a  /b  /wizard/1  >/done  /done` (`>` marks the current entry)
+   - the test app is still there (you haven't left it)
+   - **Errors** is empty
+
+### X14: Finishing a wizard which started after visiting another site
+
+As X13, with the whole wizard after the other site, and a page of the app before it.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In the same tab, type `https://example.com` in the address bar and press Enter, to visit another site.
+3. In the same tab, type `/b` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. In **Links**, click `/wizard/1`.
+5. In **Links**, click `/wizard/2`.
+6. Click **navigate('/done', removing /wizard/ entries)**.
+7. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/a  /b  >/done` (`>` marks the current entry)
+   - the test app is still there (you haven't left it)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /done` (`>` marks the current entry)
    - **Errors** is empty
 
 ## Doing things in quick succession

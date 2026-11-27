@@ -1,7 +1,7 @@
 import { area, scenario } from '../scenario.js';
 import * as s from '../steps.js';
 
-area('Removing history', '`removeHistory()` takes entries out of history, such as the steps of a wizard once it\'s finished. The browser can\'t do that directly, so page manager goes back to the first entry and adds the others again. In the test app, it removes entries whose path starts with the value.');
+area('Removing history', 'History can forget entries, such as the steps of a wizard once it\'s finished. \`navigate(url, data, { removeHistory })\` does so while going to the next page, and \`removeHistory()\` while staying on the current one. The browser can\'t remove entries, so Page Manager goes back to the last entry it keeps, and adds the rest again. In the test app, **removeHistory(value)** removes entries whose path starts with the value, and **navigate(\'/done\', removing /wizard/ entries)** finishes the wizard.');
 
 scenario({
 	id: 'X1', title: 'Removing an entry from the middle',
@@ -69,7 +69,7 @@ scenario({
 
 scenario({
 	id: 'X6', title: 'Removing all but the current entry',
-	why: 'The browser can\'t be left with just one entry once it has two, so an entry for the default page is left ahead. You should stay where you are, with nothing behind.',
+	why: 'You should stay where you are, with nothing behind. See B5-remove for what\'s left ahead.',
 	steps: [
 		s.open('/a'), s.link('/b'), s.link('/c'),
 		s.removeOthers(),
@@ -78,34 +78,31 @@ scenario({
 });
 
 scenario({
-	id: 'B5-remove', title: 'The entry left ahead is a proper one',
-	why: 'Having removed all but the current entry, the entry left ahead should be complete, and going forward to it work.',
-	now: 'It\'s incomplete, so the stack can\'t be printed.',
+	id: 'B5-remove', title: 'Removing all but the current entry leaves a copy of it ahead',
+	why: 'The first entry can only be replaced, and the entries after it only discarded by adding one, so a copy of the current entry is left ahead. It\'s the same page, so going forward to it only updates the page.',
 	steps: [
 		s.open('/a'), s.link('/b'),
 		s.removeOthers(),
-		s.expect({ url: '/b', page: 'b', stack: ['>/b', '/'] }),
+		s.expect({ url: '/b', page: 'b', stack: ['>/b', '/b'] }),
 		s.forward(),
-		s.expect({ url: '/', page: 'root', stack: ['/b', '>/'] })
+		s.expect({ url: '/b', page: 'b', stack: ['/b', '>/b'] })
 	]
 });
 
 scenario({
 	id: 'B3', title: 'Removing an entry ahead, when at the first',
 	why: 'There\'s nowhere to go back to, as you\'re already at the first entry.',
-	now: 'It goes back anyway, which leaves the app.',
 	steps: [
 		s.open('/a'), s.link('/b'),
 		s.back(),
 		s.removeHistory('/b'),
-		s.expect({ url: '/a', page: 'a', running: true, frameUrl: '/a' })
+		s.expect({ url: '/a', page: 'a', running: true, stack: ['>/a', '/a'] })
 	]
 });
 
 scenario({
 	id: 'B4', title: 'Removing an entry when not at the end',
 	why: 'You should stay on the current page, with the entries ahead still there.',
-	now: 'The address bar and stack go to `/d`, the last entry, with page c still visible.',
 	steps: [
 		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/d'),
 		s.back(),
@@ -185,5 +182,174 @@ scenario({
 		s.clearLog(),
 		s.replace('/b'),
 		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b'], events: ['/b'] })
+	]
+});
+
+scenario({
+	id: 'W1', title: 'Finishing a wizard removes its steps',
+	why: 'The main use: once a wizard is finished, going back from its result should return to before the wizard, not through its steps.',
+	steps: [
+		s.open('/a'), s.link('/wizard/1'), s.link('/wizard/2'), s.link('/wizard/3'),
+		s.clearLog(),
+		s.finishWizard(),
+		s.expect({ url: '/done', page: 'done', stack: ['/a', '>/done'], events: ['/done'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/done'] }),
+		s.forward(),
+		s.expect({ url: '/done', page: 'done', stack: ['/a', '>/done'] })
+	]
+});
+
+scenario({
+	id: 'W2', title: 'Finishing a wizard keeps the entries before it',
+	why: 'Only the steps are removed.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/wizard/1'), s.link('/wizard/2'),
+		s.finishWizard(),
+		s.expect({ url: '/done', page: 'done', stack: ['/a', '/b', '>/done'] }),
+		s.jump(-2),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/b', '/done'] })
+	]
+});
+
+scenario({
+	id: 'W3', title: 'Finishing a wizard which started on the first page loaded',
+	why: 'Such as one opened from a link in an email. The first entry can only be replaced, so the result takes its place, and a copy of the result is left ahead, as nothing else can be.',
+	steps: [
+		s.open('/wizard/1'), s.link('/wizard/2'), s.link('/wizard/3'),
+		s.finishWizard(),
+		s.expect({ url: '/done', page: 'done', stack: ['>/done', '/done'] }),
+		s.forward(),
+		s.expect({ url: '/done', page: 'done', stack: ['/done', '>/done'] })
+	]
+});
+
+scenario({
+	id: 'W4', title: 'Finishing a wizard after a reload',
+	why: 'The pages of the earlier steps haven\'t been made since the reload.',
+	steps: [
+		s.open('/a'), s.link('/wizard/1'), s.link('/wizard/2'),
+		s.reload(),
+		s.finishWizard(),
+		s.expect({ url: '/done', page: 'done', stack: ['/a', '>/done'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/done'] })
+	]
+});
+
+scenario({
+	id: 'W5', title: 'Finishing a wizard from a step that isn\'t the last visited',
+	why: 'Having gone back a step, the steps ahead are discarded too, as with any navigation.',
+	steps: [
+		s.open('/a'), s.link('/wizard/1'), s.link('/wizard/2'), s.link('/wizard/3'),
+		s.back(),
+		s.finishWizard(),
+		s.expect({ url: '/done', page: 'done', stack: ['/a', '>/done'] })
+	]
+});
+
+scenario({
+	id: 'W6', title: 'Finishing a wizard with nothing to remove',
+	why: 'It\'s an ordinary navigation.',
+	steps: [
+		s.open('/a'),
+		s.finishWizard(),
+		s.expect({ url: '/done', page: 'done', stack: ['/a', '>/done'] })
+	]
+});
+
+scenario({
+	id: 'W7', title: 'Finishing a wizard from a step with unsaved changes asks first',
+	why: 'As any navigation. Nothing is removed if cancelled.',
+	steps: [
+		s.open('/a'), s.link('/wizard/1'), s.link('/dirty'),
+		s.finishWizard(),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: 'Leave dirty?', stack: ['/a', '/wizard/1', '>/dirty'] }),
+		s.answer('Stay'),
+		s.expect({ url: '/dirty', page: 'dirty', dialog: null, stack: ['/a', '/wizard/1', '>/dirty'] }),
+		s.finishWizard(),
+		s.answer('Leave'),
+		s.expect({ url: '/done', page: 'done', dialog: null, stack: ['/a', '/dirty', '>/done'] })
+	]
+});
+
+scenario({
+	id: 'B14', title: 'Finishing a wizard whose first step was loaded by typing its address',
+	why: 'The entry to go back to was made by an earlier page load, so going back to it loads that page, which ends whatever Page Manager was doing. It carries on once that page has loaded.',
+	steps: [
+		s.open('/a'),
+		s.typeUrl('/wizard/1'),
+		s.link('/wizard/2'),
+		s.finishWizard(),
+		s.expect({ url: '/done', page: 'done', stack: ['/a', '>/done'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/done'] })
+	]
+});
+
+scenario({
+	id: 'W8', title: 'Finishing a wizard, every step of which is removed, across page loads',
+	why: 'As W3 and B14 together: the first entry is replaced, after going back to it loads its page.',
+	steps: [
+		s.open('/wizard/1'),
+		s.typeUrl('/wizard/2'),
+		s.link('/wizard/3'),
+		s.finishWizard(),
+		s.expect({ url: '/done', page: 'done', stack: ['>/done', '/done'] })
+	]
+});
+
+scenario({
+	id: 'X11', title: 'Removing history across page loads',
+	why: 'As B14, staying on the current page.',
+	steps: [
+		s.open('/a'),
+		s.typeUrl('/b'),
+		s.link('/c'),
+		s.removeHistory('/b'),
+		s.expect({ url: '/c', page: 'c', stack: ['/a', '>/c'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/c'] })
+	]
+});
+
+scenario({
+	id: 'X12', title: 'Removing history never goes back past another site',
+	why: 'Having visited another site, its entries are in the browser\'s history between the app\'s. Going back past them would load an earlier page of the app, which may not be able to carry on, and might leave the app on the other site. So entries before another site\'s are kept.',
+	steps: [
+		s.open('/a'),
+		s.visitOtherSite(),
+		s.typeUrl('/c'),
+		s.expect({ url: '/c', page: 'c', stack: ['/a', '>/c'] }),
+		s.removeHistory('/a'),
+		s.expect({ url: '/c', page: 'c', running: true, stack: ['/a', '>/c'] })
+	]
+});
+
+scenario({
+	id: 'X13', title: 'Finishing a wizard after visiting another site part way through',
+	why: 'As X12. The steps after the other site are removed, and the first of those can only be replaced, so a copy of the result is left ahead. The step before the other site is out of reach, so is kept.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/wizard/1'),
+		s.visitOtherSite(),
+		s.typeUrl('/wizard/2'),
+		s.link('/wizard/3'),
+		s.finishWizard(),
+		s.expect({ url: '/done', page: 'done', running: true, stack: ['/a', '/b', '/wizard/1', '>/done', '/done'] })
+	]
+});
+
+scenario({
+	id: 'X14', title: 'Finishing a wizard which started after visiting another site',
+	why: 'As X13, with the whole wizard after the other site, and a page of the app before it.',
+	steps: [
+		s.open('/a'),
+		s.visitOtherSite(),
+		s.typeUrl('/b'),
+		s.link('/wizard/1'), s.link('/wizard/2'),
+		s.finishWizard(),
+		s.expect({ url: '/done', page: 'done', running: true, stack: ['/a', '/b', '>/done'] }),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b', '/done'] })
 	]
 });

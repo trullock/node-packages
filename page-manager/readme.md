@@ -593,18 +593,24 @@ in place of the failing page.
 
 ## Removing history
 
-Sometimes history should forget pages, such as the steps of a wizard once it's finished, so that going back from the result
-returns to before the wizard:
+Sometimes history should forget pages, such as the steps of a wizard. Having stepped through a wizard to its result, going back
+should return to the page before the wizard, rather than through its steps:
 
 ```
-/  →  /things/add/step-1  →  /things/add/step-2  →  /things/1
+/things  →  /things/add/1  →  /things/add/2  →  /things/add/3  →  /things/1
 ```
+
+Remove the steps as you go to the result, by passing `removeHistory` to `navigate()`:
 
 ```js
-pageManager.removeHistory(entry => entry.data.route.path.startsWith('/things/add/'));
+pageManager.navigate('/things/1', null, {
+	removeHistory: entry => entry.data.route.path.startsWith('/things/add/')
+});
 ```
 
-The predicate is called with each entry and its index, and returns `true` to remove it. Each entry has:
+History is then `/things  →  /things/1`. The predicate is called with each entry up to the current one, and its index, and
+returns `true` to remove it. Entries after the current one, if you'd gone back, are discarded anyway, as by any navigation. Each
+entry has:
 
 | Property | |
 |---|---|
@@ -612,17 +618,33 @@ The predicate is called with each entry and its index, and returns `true` to rem
 | `page` | The page instance. This may be missing for entries from before the last page load, as pages aren't saved |
 | `uid` | An internal id |
 
-You stay on the current page, and going back then misses out the removed entries. It returns a promise, resolved when it's done.
+The options object can also have `checkBeforeHide`, which is otherwise the third argument.
 
-Browsers can't remove history entries, so Page Manager goes back to the first entry and adds the others again, which takes a
-moment.
+To remove entries while staying on the current page, call `removeHistory(predicate)`. The current entry is never removed, and
+entries after it are kept. It returns a promise, resolved when it's done.
 
-**The second entry can't be removed.** Removing it would need going back before the first entry. If everything but the current
-entry is removed, an entry for the default page is left after it instead.
+### How it works
+
+Browsers can't remove history entries. They can only add one after the current entry, which discards any entries after that.
+So Page Manager goes back to the last entry it's keeping as it is, then adds the entries after that again, and then the new
+page. In the example above, it goes back three entries to `/things`, then adds `/things/1`, which discards the steps. It takes
+a moment, and the address bar changes as it does.
+
+If an entry it goes back to was made by an earlier page load, such as by typing an address, the browser loads that page, and
+Page Manager carries on when it has.
+
+**It never goes back past another site.** If the person visited another site and came back, that site's entries are between
+the app's in the browser's history. Going back past them could leave the app on the other site, and browsers may give a page
+returned to that way an out of date copy of session storage, so Page Manager couldn't carry on. So entries before another
+site's are kept, whatever the predicate says, and the first entry after it is treated as the first entry, below.
+
+**The first entry can only be replaced.** If it's removed, the next entry kept takes its place. Going back from the first
+entry would leave the app, so Page Manager never does. If nothing can be added after
+it, a copy of it is left after it, as the only way to discard the entries being removed. It's the same page, so going forward
+to it only updates the page. This happens if a wizard started on the first page loaded, such as one opened from a link in an
+email.
 
 For a single step, `replace()` is simpler: replacing the last step with the result removes the step from history.
-
-There are currently defects when not at the last entry (B4), at the first entry (B3), and from a page with unsaved changes (B2).
 
 ## Caching
 
@@ -667,12 +689,12 @@ This is useful for highlighting the current link in a menu, or recording page vi
 | `init(options)` | Starts Page Manager, showing the loading page. See [Starting up](#starting-up) |
 | `ready()` | Shows the first page, and starts following history |
 | `getPath(name, values)` | Builds a page's URL. `values` has its parameters, with query values under `query`, and the hash under `hash` |
-| `navigate(url, data, checkBeforeHide = true)` | Goes to a URL, adding a history entry. `url` can be `'goal'`, or just a hash. `data` must be [JSON](#data-must-be-json), here and below |
+| `navigate(url, data, options)` | Goes to a URL, adding a history entry. `url` can be `'goal'`, or just a hash. `data` must be [JSON](#data-must-be-json), here and below. `options` is `{ checkBeforeHide = true, removeHistory }`, or just `checkBeforeHide`. See [Removing history](#removing-history) |
 | `replace(url, data, checkBeforeHide = true)` | Goes to a URL, changing the current history entry |
 | `show(url, data, checkBeforeHide = true)` | Shows a page without changing the URL or history |
 | `refresh(checkBeforeHide = true)` | Updates the current page |
 | `back(data, checkBeforeHide = true)` | Goes back an entry. `data` is added to the page's data |
-| `removeHistory(predicate)` | Removes history entries |
+| `removeHistory(predicate)` | Removes history entries, staying on the current page |
 | `purgeCache()` | Discards cached pages |
 | `printStack()` | Logs the stack to the console, for debugging |
 | `PageNotFoundError` | Thrown by a page to show the 404 page in its place. `new PageNotFoundError(message)` |
@@ -850,6 +872,15 @@ These need no changes, but an app might rely on how things used to work:
   again: by reloading, or returning to it across a page load. Previously the page got none.
 - **Leaving the app asks.** The browser now prompts before leaving the app when the current page's `beforeHide()` returns a
   message, whether or not the `beforeHide` option is set. The app's own dialog is no longer opened as the page unloads.
+- **Removing history while navigating.** `navigate(url, data, { removeHistory })` removes entries, such as a wizard's steps, as
+  it goes to the next page. Where an app called `removeHistory()` just before `navigate()`, use this instead. See
+  [Removing history](#removing-history).
+- **`removeHistory()` keeps entries ahead, and never removes the current entry.** Entries after the current one were
+  previously discarded, and the predicate could match the current one.
+- **The entry left after the first** when removing everything but one entry is now a copy of the page you're on, rather than
+  the default page.
+- **Entries before another site's can't be removed.** If someone visited another site and came back, entries from before that
+  are kept, as going back past another site isn't safe. See [Removing history](#removing-history).
 - **`replace()` and `show()` ask about unsaved changes.** Like `navigate()`, they now call the page's `beforeHide()` and the
   `beforeHide` option, and only go if confirmed. Pass `false` as the third argument not to ask, as for `navigate()`. A page
   redirecting from `boot()` or `show()` isn't asked about, as no page is showing then.
@@ -909,6 +940,13 @@ Changes before 1.0 weren't recorded. From the 0.14 source, as well as everything
 - Going back from a page with unsaved changes after removing history asks once and goes back one entry, rather than two (B2)
 - `replace()` and `show()` ask about unsaved changes (B11)
 - Pressing Back again while asking about unsaved changes no longer asks twice
+- Removing history from the first entry no longer leaves the app (B3), and from an entry other than the last keeps you where you
+  were (B4)
+- Removing history no longer leaves an incomplete entry for the default page (B5), and collapsing entries finishes before the
+  page is shown (B6)
+- Removing history works when an entry it goes back to was made by an earlier page load
+- Moving through history, to remove entries or ask about unsaved changes, allows for other sites' entries between the app's, so
+  never lands on another site. Removing history never goes back past another site's entries
 
 ### Earlier versions
 

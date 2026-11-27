@@ -13,13 +13,13 @@ The browser won't let us enumerate or edit its session history, so we keep a sha
 
 | State | Meaning |
 |---|---|
-| `stack` | Frames `{ uid, data, page }`, one per browser history entry we know about |
+| `stack` | Frames `{ uid, data, page, index }`, one per browser history entry we know about. `index` is the entry's position in the browser's whole history, including other sites' entries |
 | `stackPointer` | Index of the current frame; `-1` before the first load |
 | `pageCache` | Booted page instances with their DOM, keyed by path (default) or route pattern |
 | `pageTemplateCache` | Markup templates, keyed by route pattern |
 | `goal` | `{ url, data }` of the last interrupted navigation |
 | `backData` | Data passed to `back()`, merged into the target frame's data on the next back |
-| `manuallyAdjustingHistory` | `false`, or a callback which consumes popstates during a history rewrite |
+| `manuallyAdjustingHistory` | `false`, or a callback which takes the popstate of a `traverse()` while rewriting history |
 | `leaving` | While asking whether to leave on Back or Forward: `{ phase, message, direction, distance }`, with `phase` `'undoing'`, `'asking'` or `'redoing'` |
 | `skipBeforeHide` | Set by `back(data, false)`, and after a confirmed redo, so that the next popstate doesn't ask |
 | `visible` | `{ page, path, frame }` of the page actually showing, or `null` part way through a navigation. `path` is `null` for an error page, so going to the same url again tries again |
@@ -103,7 +103,7 @@ started showing, unless the new navigation is showing it.
 
 Every path ends with `setVisible`, which marks the transition `done`, and fires `page-manager.url-changed` for any url change
 the navigation made (`emitUrlChanged` only records it). So redirecting pages and navigations taken over from don't fire it.
-`modifyHistory` doesn't either, as you stay where you are.
+`rewriteHistory` doesn't either, as you stay where you are.
 
 ### Actions
 
@@ -155,11 +155,37 @@ starting (`confirmLeaving`, `goIfConfirmed`). For `popstate` the browser has alr
 
 ## Rewriting history
 
-`modifyHistory(statesToKeep)` (used by `removeHistory` and collapse) walks back one entry per popstate to
-the first, then uses `replaceState`/`pushState` to rebuild.
+`rewriteHistory(target, pointer)` makes history `target`, a list of frames mostly from the stack, ending at `pointer`. Browsers
+can only add an entry after the current one, which discards the entries after it, so it:
 
-Entry 1 cannot be removed: truncation needs a push, and pushing from entry 0 creates entry 1. When only
-one frame survives, the leftover entry becomes a default-page frame ahead of the pointer.
+Moving between frames uses their `index`es (`distanceBetween`), not their positions in the stack, so that other sites' entries
+between the app's are allowed for. A new entry's index is `history.length - 1`, as adding an entry discards those after it
+(`newEntryIndex`), which also notices when the browser has dropped its oldest entries, and moves every index back.
+
+It never goes back past another site's entries, to before `firstReachable()`: the first frame reachable from the current one
+through consecutive indexes. Going back past another site loads an earlier page of the app, and Chrome then gives that page,
+if restored by bfcache, the session storage it had before the other site was visited, so the pending rewrite can't be seen.
+Callers keep the frames before it, and the first reachable frame is treated as the first entry.
+
+1. finds how many frames `target` shares with the stack from the start,
+2. goes back to the last of those with `traverse()`, a `history.go()` whose popstate `manuallyAdjustingHistory` takes,
+3. pushes the rest of `target`,
+4. and goes to `pointer`.
+
+The first reachable entry can only be replaced (`replaceState`). If nothing is pushed after it, the entries after it can't be discarded,
+so a copy of the last entry is pushed. With `thenPush`, the caller pushes an entry straight afterwards, which discards them.
+
+Used by:
+
+- `navigate(url, data, { removeHistory })` (`navigateRemovingHistory`): keeps the frames up to the current one which the
+  predicate doesn't match, then navigates as normal, which pushes. If none are kept, it goes back to the first entry and
+  navigates with `replace`, then adds a copy ahead (`addCopyAhead`).
+- `removeHistory(predicate)`: keeps the current frame and those the predicate doesn't match, ending at the current one.
+- Collapse: `replace` to the previous frame's url replaces both with one frame, keeping those ahead.
+
+Going back to an entry made by an earlier page load loads that page. So before going back, what's left to do is saved in
+`sessionStorage` (`PENDING_REWRITE`), and `resumeRewrite` carries on from `ready()`, or `pageshow` for a page restored by
+bfcache, if the browser is at the entry it went back to. A page load then hides any page a bfcache-restored page still shows.
 
 ## Hard loads and bfcache
 
@@ -214,7 +240,7 @@ redirect, as calling `navigate()` inside `show()` used to get stuck. Upgrading m
 
 Outstanding defects only: the readme's changelog lists those fixed. **Yes** means reproduced in Chromium, and **Read** means
 found by reading the code. Each reproduced defect has a test with its id in [tests/browser](tests/browser/README.md), which
-fails until it's fixed, except B6, which was found by reading, and B9, which needs session storage to fail.
+fails until it's fixed, except B9, which needs session storage to fail.
 
 ### A: likely in normal use
 
@@ -224,10 +250,6 @@ None outstanding.
 
 | # | Defect | Trigger and result | Reproduced |
 |---|---|---|---|
-| B3 | `modifyHistory` at pointer 0 calls `history.back()` | Leaves the app | Yes |
-| B4 | `modifyHistory` assumes the pointer is at the tail | URL `/d`, page `/c` | Yes |
-| B5 | The entry-1 workaround leaves a frame with no `event` or `originalEvent` | `/`, then a page redirecting to `/` by `replace`, or removing all but the current entry: `printStack` throws | Yes |
-| B6 | `handleHistoryAction` isn't awaited by `showRoute` | A collapse (`modifyHistory`) races `show`. No visible harm found | Read |
 | B7 | `purgeCache` removes the loading page and pages still in use | Nothing is visible, and the next navigation shows the error page | Yes |
 | B9 | A `popstate` for a uid missing from the stack is ignored | The URL changes but the page doesn't. Only if the stack was lost, such as when session storage is full or unavailable | Read |
 | B13 | `getPath()` appends `values.hash` unencoded, although it encodes everything else | `getPath('item', { id: 1, hash: 'a b' })` gives `/item/1#a b`, so the entry's URL differs from the address bar's `#a%20b` | Yes |

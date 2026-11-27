@@ -128,6 +128,8 @@ for (let name of ['slow1', 'slow2', 'slow3'])
 add('slow-load', '/slow-load', { slowLoad: 800 });
 add('slow-show', '/slow-show', { show: () => wait(800) });
 add('item', '/item/{id}');
+add('wizard', '/wizard/{step}');
+add('done', '/done');
 add('shared', '/shared/{id}', { options: { cacheMarkupBy: 'route' } });
 add('multi', { 'multi-one': '/multi/one', 'multi-two': '/multi/two/{id}' });
 add('lazy', '/lazy', { lazy: true });
@@ -156,7 +158,7 @@ add('loop', '/loop', redirect('replace', '/loop'));
 // --- panel ---
 
 const links = ['/', '/a', '/b', '/c', '/d', '/item/1', '/item/2', '/item/AbC', '/item/aBc', '/shared/1', '/shared/2', '/multi/one', '/multi/two/2', '/lazy',
-	'/filters', '/slow1', '/slow2', '/slow3', '/slow-load', '/slow-show', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/redirect-boot', '/missing', '/missing-boot', '/denied', '/crash', '/crash-boot', '/crash-update', '/fail-to-crash', '/loop', '/nowhere', '/a/'];
+	'/filters', '/wizard/1', '/wizard/2', '/wizard/3', '/slow1', '/slow2', '/slow3', '/slow-load', '/slow-show', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/redirect-boot', '/missing', '/missing-boot', '/denied', '/crash', '/crash-boot', '/crash-update', '/fail-to-crash', '/loop', '/nowhere', '/a/'];
 $('#links').innerHTML = links.map(url => `<a href="${url}">${url}</a>`).join(' ');
 
 document.addEventListener('click', e => {
@@ -189,6 +191,8 @@ const commands = {
 	show: value => pageManager.show(value),
 	hash: value => { location.hash = value; },
 	remove: value => pageManager.removeHistory(matches(value)),
+	// as a wizard's last step would, going to its result without the steps in history
+	finishWizard: () => pageManager.navigate('/done', null, { removeHistory: entry => entry.data.route.path.startsWith('/wizard/') }),
 	removeAll: () => { let { frames } = readStack(); let last = frames.findIndex(f => f.current); return pageManager.removeHistory((f, i) => i != last); },
 	refresh: () => pageManager.refresh(),
 	back: () => pageManager.back({ fromBack: 'yes' }),

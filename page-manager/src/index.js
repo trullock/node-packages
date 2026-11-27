@@ -377,13 +377,56 @@ async function showFailure(error, routeResult, url, data, event, t)
 	return errorPage;
 }
 
+// A frame's index is its position in the browser's whole history, including other sites' entries, so that moving between
+// frames moves by the right number of entries even when another site was visited in between. Older stored stacks don't have
+// them, so are taken to have nothing in between.
+function indexOf(frame)
+{
+	return frame.index ?? stack.indexOf(frame);
+}
+
+// how far the browser has to move to go from one frame to another
+function distanceBetween(from, to)
+{
+	return indexOf(to) - indexOf(from);
+}
+
+// The index of an entry the browser has just added after the frame `after`. Adding an entry discards any after it, so it's the
+// last. Browsers keep a limited number of entries, dropping the oldest when there are too many, which moves every frame back
+function newEntryIndex(after)
+{
+	let index = window.history.length - 1;
+	let dropped = after ? indexOf(after) + 1 - index : 0;
+	if (dropped > 0)
+	{
+		for (let frame of stack)
+			frame.index = indexOf(frame) - dropped;
+		let gone = stack.filter(frame => frame.index < 0).length;
+		stack.splice(0, gone);
+		stackPointer -= gone;
+	}
+	return index;
+}
+
+// The first frame which can be reached by going back from the current one without passing another site's entries. Going back
+// to an entry before another site's loads its page, and the browser may give that page an out of date copy of session storage,
+// so whatever Page Manager was doing can't carry on, and it might be left on the other site. So history is only rewritten from
+// here on
+function firstReachable()
+{
+	let i = stackPointer;
+	while (i > 0 && indexOf(stack[i - 1]) == indexOf(stack[i]) - 1)
+		i--;
+	return Math.max(i, 0);
+}
+
 // records a page load in the stack
 function completeLoad(data, page)
 {
 	// clean initial load
 	if (stackPointer == -1)
 	{
-		stack.push({ uid: 0, data, page });
+		stack.push({ uid: 0, data, page, index: window.history.length - 1 });
 		stackPointer = 0;
 	}
 	// a page load of an entry we know, such as by reloading, or returning to it across a page load
@@ -392,12 +435,13 @@ function completeLoad(data, page)
 		stack[stackPointer].page = page;
 		stack[stackPointer].data = data;
 	}
-	// a new entry, such as by typing an address
+	// a new entry, such as by typing an address. Other sites may have been visited in between
 	else
 	{
+		let previous = stack[stackPointer];
 		stack.splice(stackPointer + 1, stack.length - stackPointer);
 		let newUid = getNewUid()
-		stack.push({ uid: newUid, data, page });
+		stack.push({ uid: newUid, data, page, index: newEntryIndex(previous) });
 		stackPointer++;
 	}
 
@@ -441,6 +485,15 @@ async function showRoute(routeResult, url, data, event, t)
 		await showLoading();
 		check(t);
 
+		// normally nothing, but a page restored by the browser's back/forward cache still shows what it last did
+		if (visible)
+		{
+			let leaving = visible;
+			visible = null;
+			await hidePage(leaving.page, event);
+			check(t);
+		}
+
 		const page = await pageOrPromise;
 		check(t);
 
@@ -460,7 +513,8 @@ async function showRoute(routeResult, url, data, event, t)
 	if (visible?.path == routeResult.path) {
 		const page = visible.page;
 		t.recorded = true;
-		handleHistoryAction(event, url, data, page);
+		await handleHistoryAction(event, url, data, page);
+		check(t);
 		// in case a navigation this took over from had shown it
 		await hideLoading();
 		await doUpdate(page, data);
@@ -487,7 +541,8 @@ async function showRoute(routeResult, url, data, event, t)
 	const page = results[1];
 
 	t.recorded = true;
-	handleHistoryAction(event, url, data, page);
+	await handleHistoryAction(event, url, data, page);
+	check(t);
 
 	t.showing = page;
 	await doShow(page, data);
@@ -540,11 +595,13 @@ async function handleHistoryAction(event, url, data, page) {
 			tagEntry(newUid);
 		else
 			window.history.pushState({ uid: newUid }, null, url);
-		
+
+		let index = newEntryIndex(stack[stackPointer]);
+
 		// remove future
 		stack.splice(stackPointer + 1, stack.length - stackPointer);
 
-		stack.push({ uid: newUid, data, page });
+		stack.push({ uid: newUid, data, page, index });
 		stackPointer++;
 
 		emitUrlChanged(url);
@@ -555,21 +612,20 @@ async function handleHistoryAction(event, url, data, page) {
 	}
 	else if (event.action == 'replace') 
 	{
+		// replacing with the previous entry's url would leave two neighbouring entries for the same page, so the two become one
 		if(data.route.url == stack[stackPointer - 1]?.data?.route?.url)
 		{
-			let statesToKeep = [];
-			for (var i = 0; i < stackPointer - 1; i++)
-				statesToKeep.push(stack[i]);
-			statesToKeep.push({ uid: stack[stackPointer - 1].uid, data, page });
+			let frame = { uid: getNewUid(), data, page, index: indexOf(stack[stackPointer - 1]) };
+			let target = [...stack.slice(0, stackPointer - 1), frame, ...stack.slice(stackPointer + 1)];
 
 			emitUrlChanged(url);
-			await modifyHistory(statesToKeep);
+			await rewriteHistory(target, stackPointer - 1);
 		}
 		else
 		{
 			let newId = getNewUid();
 			window.history.replaceState({ uid: newId }, null, url);
-			stack[stackPointer] = { uid: newId, data, page };
+			stack[stackPointer] = { uid: newId, data, page, index: indexOf(stack[stackPointer]) };
 
 			emitUrlChanged(url);
 		}
@@ -590,7 +646,7 @@ async function handleHistoryAction(event, url, data, page) {
 	}
 }
 
-function doNavigate(url, data) {
+function doNavigate(url, data, action = 'push') {
 
 	if (url === 'goal') {
 		url = goal ? goal.url : data?.fallback || getPath(options.defaultPageName);
@@ -598,7 +654,7 @@ function doNavigate(url, data) {
 		goal = null;
 	}
 
-	return go(url, data, { action: 'push', distance: 0 });
+	return go(url, data, { action, distance: 0 });
 }
 
 function storageAvailable() {
@@ -676,7 +732,10 @@ export async function init(opts) {
 
 window.addEventListener('pageshow', function(event) {
 	if(event.persisted)
+	{
 		loadStack(true);
+		resumeRewrite();
+	}
 });
 
 
@@ -710,8 +769,11 @@ export async function ready()
 	});
 
 	// TODO: why isnt this awaited?
-	let url = window.location.pathname + window.location.search + window.location.hash;
-	go(url, restoreData(url), { action: 'load', distance: 0 }).catch(e => console.error(e));
+	if (!resumeRewrite())
+	{
+		let url = currentUrl();
+		go(url, restoreData(url), { action: 'load', distance: 0 }).catch(e => console.error(e));
+	}
 
 	async function handlePopstate(context, pointer, direction, distance) {
 
@@ -747,7 +809,7 @@ export async function ready()
 				}
 
 				leaving.phase = 'redoing';
-				history.go(leaving.direction == 'back' ? -leaving.distance : leaving.distance);
+				history.go(leaving.delta);
 			});
 			return true;
 		}
@@ -755,8 +817,11 @@ export async function ready()
 		// moved again while asking, such as pressing Back again: move back again, without asking again
 		if (leaving.phase == 'asking')
 		{
-			if (newPointer != stackPointer)
-				window.setTimeout(() => history.go(stackPointer - newPointer), 1);
+			if (newPointer != stackPointer && stack[newPointer])
+			{
+				let delta = distanceBetween(stack[newPointer], stack[stackPointer]);
+				window.setTimeout(() => history.go(delta), 1);
+			}
 			return true;
 		}
 
@@ -771,7 +836,7 @@ export async function ready()
 		// rewriting history, which isn't leaving the page
 		if (manuallyAdjustingHistory)
 		{
-			await manuallyAdjustingHistory();
+			manuallyAdjustingHistory();
 			return;
 		}
 
@@ -802,9 +867,10 @@ export async function ready()
 		let message = check && context && leavingMessage(context.data.route.path);
 		if (message)
 		{
-			leaving = { phase: 'undoing', message, direction: lastNavigationDirection, distance };
+			let delta = distanceBetween(stack[stackPointer], context);
+			leaving = { phase: 'undoing', message, delta };
 			// not from inside this handler
-			window.setTimeout(() => history.go(stackPointer - newPointer), 1);
+			window.setTimeout(() => history.go(-delta), 1);
 			return;
 		}
 
@@ -829,7 +895,7 @@ function currentUrl()
 function storeStack()
 {
 	let stackToStore = {
-		stack: stack.map(s => ({ uid: s.uid, data: storable(s.data) })),
+		stack: stack.map(s => ({ uid: s.uid, data: storable(s.data), index: indexOf(s) })),
 		stackPointer
 	};
 
@@ -942,7 +1008,10 @@ function goIfConfirmed(url, checkBeforeHide, goThere)
 	return ok === true ? goThere() : ok.then(yes => yes ? goThere() : null);
 }
 
-export function navigate(url, data, checkBeforeHide = true) {
+// options: { checkBeforeHide = true, removeHistory: (entry, index) => whether to remove it }, or just checkBeforeHide
+export function navigate(url, data, navigateOptions = true) {
+
+	let { checkBeforeHide = true, removeHistory = null } = typeof navigateOptions == 'object' ? navigateOptions : { checkBeforeHide: navigateOptions };
 
 	checkData(data, 'navigate');
 	url = expandOnlyHash(url);
@@ -950,7 +1019,10 @@ export function navigate(url, data, checkBeforeHide = true) {
 	// where 'goal' goes, without using it up
 	let target = url === 'goal' ? (goal ? goal.url : data?.fallback || getPath(options.defaultPageName)) : url;
 
-	goIfConfirmed(target, checkBeforeHide, () => doNavigate(url, data)).catch(e => console.error(e));
+	goIfConfirmed(target, checkBeforeHide, () => removeHistory
+		? navigateRemovingHistory(removeHistory, action => doNavigate(url, data, action), { url: target, data })
+		: doNavigate(url, data)
+	).catch(e => console.error(e));
 }
 
 export function replace(url, data, checkBeforeHide = true) {
@@ -977,118 +1049,222 @@ export function printStack() {
 		console.log((i == stackPointer ? "-> " : "   ") + "UID: " + stack[i].uid + " URL: " + stack[i].data.route.url + " action: " + stack[i].data.event.action + " originalAction: " + stack[i].data.originalEvent.action);
 }
 
-function modifyHistory(statesToKeep)
+// Moves through history by a number of entries, as Back and Forward do, resolving once the browser has. The popstate this
+// causes is taken by manuallyAdjustingHistory, so isn't treated as a navigation
+function traverse(delta)
 {
-	// BUG: You can't remove the 2nd stack frame. This is because you'd have to go back to -1, to then go forward to 0 (removing frame 1)
-	// For clarity, you can remove (replace) frame 0 (1st), and frame 2+ (3rd+)
-	// As a workaround, we replace the 2nd stack frame, if it is the tail, with the root "/". 
-	// This at least hopefully removes any meaning from it, simply taking you "home" rather than to wherever you were likely trying to remove.
-
-	if (statesToKeep.length == stack.length)
+	if (!delta)
 		return Promise.resolve();
 
-	return new Promise(async (resolve, reject) => {
-
-		let backsToDo = stackPointer;
-
-		//  TODO: handle stack pointer not being at the tail when this process starts
-		
-		// see BUG comments at the top of this method
-		let apply2ndFrameHack = statesToKeep.length == 1 && stack.length > 1
-		let secondFrameHackUid = -1
-		let defaultPageRouteResult = null;
-		let defaultPage = null;
-		if(apply2ndFrameHack)
-		{
-			let url = getPath(options.defaultPageName);
-			defaultPageRouteResult = router.parse(url);
-			// the cached one, if there is one, rather than another copy
-			defaultPage = await getPage(defaultPageRouteResult, {});
-
-			secondFrameHackUid = getNewUid();
-		}
-
-		manuallyAdjustingHistory = async _ => {
-			// rewind to the first history position
-			if(backsToDo > 0)
-			{
-				window.setTimeout(() => {
-					backsToDo--;
-					history.back();
-				}, 1);
-				return;
-			}
-
-			// reset the stack
-			
-			stack = [];
-
-			for (var k = 0; k < statesToKeep.length; k++) {
-				let currentState = statesToKeep[k];
-
-				// frames restored after a page load have no page until they're next shown, so mustn't be relied on here.
-				// Browsers ignore the title argument anyway
-				if (k == 0)
-					window.history.replaceState({ uid: currentState.uid }, '', currentState.data.route.url);
-				else
-					window.history.pushState({ uid: currentState.uid }, '', currentState.data.route.url);
-
-				stack.push(currentState);
-			}
-
-			// see BUG comments at the top of this method
-			if(apply2ndFrameHack)
-			{
-				stack.push({
-					uid: secondFrameHackUid,
-					data: {
-						route: {
-							url: defaultPageRouteResult.path,
-							path: defaultPageRouteResult.path,
-							name: defaultPageRouteResult.name,
-							params: defaultPageRouteResult.params
-						}
-					},
-					page: defaultPage
-				})
-
-				stackPointer = 0;
-			}
-			else
-			{
-				stackPointer = stack.length - 1;
-			}
-			
-			document.title = stack[stackPointer].page.title;
-
+	return new Promise(resolve => {
+		let done = () => {
+			window.clearTimeout(timeout);
 			manuallyAdjustingHistory = false;
-
 			resolve();
 		};
-
-		// see BUG comments at the top of this method
-		if(apply2ndFrameHack && backsToDo == 1)
-		{
-			window.history.replaceState({ uid: secondFrameHackUid }, defaultPage.title, defaultPageRouteResult.path);
-			document.title = defaultPage.title;
-		}
-
-		backsToDo--;
-		history.back();
+		// in case the browser doesn't move, such as if the entry has gone
+		let timeout = window.setTimeout(done, 3000);
+		manuallyAdjustingHistory = done;
+		history.go(delta);
 	});
 }
 
-
-export function removeHistory(predicate)
+function historyState(frame)
 {
-	let statesToKeep = [];
-	for (var i = 0; i < stack.length; i++)
+	return [{ uid: frame.uid }, '', frame.data.route.url];
+}
+
+// Rewrites history to be `target`, a list of frames, mostly from the stack, ending up at `pointer` in it.
+//
+// Browsers can't remove history entries, only add one after the current entry, which discards any after it. So this goes back
+// to the last entry it keeps as it is, then adds the rest again. The first entry can only be replaced, and if nothing is added
+// after it, the entries after it can't be discarded, so a copy of the last entry is added. It's the same page, so going
+// forward to it only updates the page.
+//
+// With thenPush, the caller adds an entry straight afterwards, which discards them, so no copy is needed, and it ends at the
+// last entry.
+// then: { url, data, action } to navigate to straight afterwards, so that it can carry on after a page load (see resumeRewrite)
+async function rewriteHistory(target, pointer, thenPush = false, then = null)
+{
+	let common = 0;
+	while (common < target.length && common < stack.length && target[common] === stack[common])
+		common++;
+
+	// frames before another site's entries are out of reach, so callers keep them (see firstReachable)
+	let reachable = firstReachable();
+
+	if (common == target.length && common == stack.length)
 	{
-		if (!predicate(stack[i], i))
-			statesToKeep.push(stack[i]);
+		if (!thenPush)
+		{
+			await traverse(distanceBetween(stack[stackPointer], stack[pointer]));
+			stackPointer = pointer;
+		}
+		return;
 	}
 
-	return modifyHistory(statesToKeep);
+	let entries = target.slice(0, Math.max(common, reachable + 1));
+	let browserEntries = stack.length;
+
+	// Going back to an entry made by an earlier page load loads that page, ending this. So what's left to do is kept, for when
+	// it has loaded
+	// never further back than the first frame which can be reached, beyond which is another site
+	let base = Math.max(common - 1, reachable);
+	let baseIndex = indexOf(stack[base]);
+	savePendingRewrite({ baseUid: stack[base].uid, baseIndex, target: target.map(f => ({ uid: f.uid, data: storable(f.data) })), common, pointer, thenPush, then });
+	await traverse(baseIndex - indexOf(stack[stackPointer]));
+	window.sessionStorage?.removeItem(PENDING_REWRITE);
+
+	// the first frame which can be reached is removed, so it can only be replaced
+	if (common == reachable)
+	{
+		window.history.replaceState(...historyState(target[reachable]));
+		target[reachable].index = baseIndex;
+	}
+
+	// pushing discards any entries after, including other sites'
+	for (let frame of target.slice(entries.length))
+	{
+		window.history.pushState(...historyState(frame));
+		frame.index = indexOf(entries[entries.length - 1]) + 1;
+		entries.push(frame);
+	}
+
+	if (!thenPush && entries.length == Math.max(common, reachable + 1) && browserEntries > entries.length)
+	{
+		let last = entries[entries.length - 1];
+		let copy = { uid: Math.max(getNewUid(), ...entries.map(f => f.uid + 1)), data: last.data, page: last.page, index: indexOf(last) + 1 };
+		window.history.pushState(...historyState(copy));
+		entries.push(copy);
+	}
+
+	stack = entries;
+	stackPointer = entries.length - 1;
+
+	if (!thenPush)
+	{
+		await traverse(distanceBetween(stack[stackPointer], stack[pointer]));
+		stackPointer = pointer;
+	}
+
+	if (visible)
+		visible.frame = stack[stackPointer];
+}
+
+// Removes the entries the predicate matches, before going to a url. Such as, having stepped through a wizard, removing its steps
+// as you go to its result, so that going back returns to before the wizard. Entries after the current one are discarded by
+// navigating anyway
+async function navigateRemovingHistory(predicate, goThere, then)
+{
+	let reachable = firstReachable();
+	let kept = stack.slice(0, stackPointer + 1).filter((frame, i) => i < reachable || !predicate(frame, i));
+
+	if (kept.length == stackPointer + 1)
+		return goThere('push');
+
+	if (kept.length > reachable)
+	{
+		await rewriteHistory(kept, kept.length - 1, true, { url: then.url, data: then.data, action: 'push' });
+		return goThere('push');
+	}
+
+	// everything which can be reached is removed, including the first such entry, which can only be replaced
+	let first = stack[reachable];
+	let copyAfter = stackPointer > reachable;
+	savePendingRewrite({ baseUid: first.uid, baseIndex: indexOf(first), target: stack.slice(0, reachable + 1).map(f => ({ uid: f.uid, data: storable(f.data) })), common: reachable + 1, pointer: reachable, thenPush: true, then: { url: then.url, data: then.data, action: 'replace' }, copyAfter });
+	await traverse(distanceBetween(stack[stackPointer], first));
+	window.sessionStorage?.removeItem(PENDING_REWRITE);
+	stack = stack.slice(0, reachable + 1);
+	stackPointer = reachable;
+	let page = await goThere('replace');
+
+	if (copyAfter)
+		await addCopyAhead();
+	return page;
+}
+
+// The entries after the current one can't be discarded without adding one, so a copy of the current one is
+async function addCopyAhead()
+{
+	let current = stack[stackPointer];
+	stack.length = stackPointer + 1;
+	let copy = { uid: getNewUid(), data: current.data, page: current.page, index: indexOf(current) + 1 };
+	window.history.pushState(...historyState(copy));
+	stack.push(copy);
+	stackPointer++;
+	await traverse(-1);
+	stackPointer--;
+}
+
+const PENDING_REWRITE = 'page-manager.rewrite';
+
+function savePendingRewrite(rewrite)
+{
+	try
+	{
+		window.sessionStorage.setItem(PENDING_REWRITE, JSON.stringify(rewrite));
+	}
+	catch(e) { }
+}
+
+// Carries on rewriting history after going back to an entry made by an earlier page load loaded that page. True if it did
+function resumeRewrite()
+{
+	let rewrite;
+	try
+	{
+		rewrite = JSON.parse(window.sessionStorage.getItem(PENDING_REWRITE));
+		window.sessionStorage.removeItem(PENDING_REWRITE);
+	}
+	catch(e) { }
+
+	let base = rewrite && stack.findIndex(f => f.uid === rewrite.baseUid);
+	if (!rewrite || base < 0 || window.history.state?.uid !== rewrite.baseUid)
+		return false;
+
+	stack = stack.slice(0, base + 1);
+	// the entry gone back to was removed too, so is replaced
+	if (rewrite.common <= base)
+	{
+		let frame = rewrite.target[base];
+		window.history.replaceState(...historyState(frame));
+		frame.index = rewrite.baseIndex;
+		stack[base] = frame;
+	}
+	for (let frame of rewrite.target.slice(Math.max(rewrite.common, base + 1)))
+	{
+		window.history.pushState(...historyState(frame));
+		frame.index = indexOf(stack[stack.length - 1]) + 1;
+		stack.push(frame);
+	}
+	stackPointer = stack.length - 1;
+
+	let then = rewrite.then;
+	(async () => {
+		if (then)
+		{
+			await go(then.url, then.data, { action: then.action, distance: 0 });
+			if (rewrite.copyAfter)
+				await addCopyAhead();
+			return;
+		}
+
+		await traverse(distanceBetween(stack[stackPointer], stack[rewrite.pointer]));
+		stackPointer = rewrite.pointer;
+		let url = currentUrl();
+		await go(url, restoreData(url), { action: 'load', distance: 0 });
+	})().catch(e => console.error(e));
+
+	return true;
+}
+
+// Removes the entries the predicate matches, staying on the current page, which isn't removed. Resolves once it's done
+export function removeHistory(predicate)
+{
+	let current = stack[stackPointer];
+	let reachable = firstReachable();
+	let target = stack.filter((frame, i) => frame == current || i < reachable || !predicate(frame, i));
+	return rewriteHistory(target, target.indexOf(current));
 }
 
 export function purgeCache() {

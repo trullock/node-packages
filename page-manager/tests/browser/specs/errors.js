@@ -50,8 +50,7 @@ scenario({
 
 scenario({
 	id: 'B5', title: 'Redirecting by replace(), to the first page',
-	why: 'As E4, where collapsing leaves just one entry. Both real apps redirect to `/` this way. The browser can\'t remove the second entry, so page manager leaves one for the default page ahead of it, but that shouldn\'t be otherwise noticeable.',
-	now: 'There are two copies of the root page in the DOM, and the entry left ahead is incomplete, so the stack can\'t be printed.',
+	why: 'As E4, where collapsing leaves just one entry. Both real apps redirect to `/` this way. The first entry can only be replaced, so a copy of it is left ahead, which going forward to only updates.',
 	steps: [
 		s.open('/'),
 		s.link('/fail-replace'),
