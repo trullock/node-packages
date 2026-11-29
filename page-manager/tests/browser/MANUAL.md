@@ -28,7 +28,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 
 ## Contents
 
-- [Basics](#basics) (13)
+- [Basics](#basics) (15)
 - [Back and forward](#back-and-forward) (4)
 - [Replacing](#replacing) (8)
 - [Staying on the same page](#staying-on-the-same-page) (21)
@@ -265,6 +265,46 @@ Both use the same page, but they're different URLs, so the 404 page should be hi
    - **Visible pages** is only `error-404`, and that's the page you see
    - **Stack** is `/b  /nowhere  >/a/` (`>` marks the current entry)
    - **Log** is `hide error-404`, `show error-404 (push)`
+   - **Errors** is empty
+
+### N10: Pages can extend Page Manager's own Page class
+
+`Page` is exported, as a base class which shows and hides the page, and sets its title.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/plain`.
+3. **Check that:**
+   - the address bar shows `/plain`
+   - **Visible pages** is only `plain`, and that's the page you see
+   - the tab's title is "Plain page"
+   - **Stack** is `/a  >/plain` (`>` marks the current entry)
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the tab's title is "Page a"
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+6. Press the browser's **Forward** button.
+7. **Check that:**
+   - the address bar shows `/plain`
+   - **Visible pages** is only `plain`, and that's the page you see
+   - the tab's title is "Plain page"
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Errors** is empty
+
+### N11: A page with no title leaves the tab's title as it was
+
+`Page`'s title is null unless set. The tab shouldn't then say "null".
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/untitled`.
+3. **Check that:**
+   - the address bar shows `/untitled`
+   - **Visible pages** is only `untitled`, and that's the page you see
+   - the tab's title is "Page a"
+   - the **Stack** entry marked `>` is the same as the address bar
    - **Errors** is empty
 
 ## Back and forward

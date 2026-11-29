@@ -57,22 +57,13 @@ A complete, if minimal, app:
 
 ```js
 import * as pageManager from '@trullock/page-manager';
+import { Page } from '@trullock/page-manager';
 
 // Each page's markup is an element, made here, but usually fetched or rendered
 function loadMarkup() {
 	let $div = document.createElement('div');
 	$div.style.display = 'none';
 	return $div;
-}
-
-// Page Manager doesn't provide a base class. Any class with these methods will do
-class Page {
-	constructor($page) { this.$page = $page; }
-	get title() { return 'My app'; }
-	boot(opts) {}
-	show(opts) { this.$page.style.display = 'block'; }
-	update(opts) {}
-	hide() { this.$page.style.display = 'none'; }
 }
 
 pageManager.registerPage({ name: 'loading', route: '/loading', loadMarkup, pageClass: class extends Page { } });
@@ -209,6 +200,26 @@ for example, is never navigated to.
 
 ## Writing pages
 
+Pages can extend `Page`, a base class exported by Page Manager:
+
+```js
+import { Page } from '@trullock/page-manager';
+
+class ViewThingPage extends Page {
+	async show(opts) {
+		this.title = 'Thing ' + opts.thingId;
+		await super.show(opts);
+	}
+}
+```
+
+It shows and hides the page by setting `style.display`, so the page's markup should start hidden that way, such as with
+`style="display: none"`. It has a `title` property to set, and does nothing in `boot` and `update`. Override any method to do
+more, calling `super` to keep what it does. Its `visible` property says whether it's showing.
+
+Pages don't have to extend it: any class with the methods below will do, which is useful when pages show and hide themselves
+another way, such as with a CSS class.
+
 A page class can have any of these. Only the constructor, `show` and `hide` are needed in practice, as something has to make
 the page visible:
 
@@ -263,7 +274,7 @@ Any method may return a promise. Page Manager waits for it before carrying on.
 | `hide(event)` | Each time the page is hidden, with the event for the navigation away. The page must make itself invisible |
 | `beforeHide()` | Before leaving the page. See [Unsaved changes](#unsaved-changes) |
 | `destroy()` | By `purgeCache()` |
-| `title` | After each `show` and `update`, to set the tab's title |
+| `title` | After each `show` and `update`, to set the tab's title. If it's `null` or `undefined`, the title is left as it is |
 
 **Scrolling** is up to the page. Page Manager scrolls to the top before `show`, and gives the page `opts.scrollY`, the
 position it was left at, when it's returned to by going back or forward. Pages which load content need to scroll once it's
@@ -697,6 +708,7 @@ This is useful for highlighting the current link in a menu, or recording page vi
 | `removeHistory(predicate)` | Removes history entries, staying on the current page |
 | `purgeCache()` | Discards cached pages |
 | `printStack()` | Logs the stack to the console, for debugging |
+| `Page` | A base class for pages. See [Writing pages](#writing-pages) |
 | `PageNotFoundError` | Thrown by a page to show the 404 page in its place. `new PageNotFoundError(message)` |
 | `PageForbiddenError` | Thrown by a page to show the 403 page in its place. `new PageForbiddenError(message)` |
 
@@ -886,6 +898,9 @@ These need no changes, but an app might rely on how things used to work:
   redirecting from `boot()` or `show()` isn't asked about, as no page is showing then.
 - **Going to the same page doesn't ask.** `navigate()` to another hash or query of the page which is showing, and Back and Forward
   between such entries, no longer ask, as the page is updated rather than left.
+- **`Page` is exported**, as a base class for pages. Apps with their own can keep it. See [Writing pages](#writing-pages).
+- **A page with no title leaves the tab's title as it is.** Previously a `null` or `undefined` title set the title to "null"
+  or "undefined".
 - **`page-manager.url-changed` fires once a page is showing.** It used to fire as soon as the URL changed, so it also fired for
   pages which redirected, and once for each entry `removeHistory()` rewrote. Apps recording page views from it will record
   fewer, and the event now comes after the page's `show()` rather than before.
