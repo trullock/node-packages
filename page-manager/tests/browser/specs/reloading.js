@@ -239,3 +239,40 @@ scenario({
 		s.expect({ url: '/item/1?x=1#one', page: 'item', stack: ['/a', '>/item/1?x=1#one'], params: { id: '1', x: '1', hash: 'one' } })
 	]
 });
+
+scenario({
+	id: 'B9', title: 'Back after a reload without session storage',
+	why: 'Page Manager keeps history in session storage across page loads. Without it, such as when the browser has it turned off, it forgets the entries around the page reloaded, but going back and forward should still show the right pages, if without the data they were given.',
+	steps: [
+		s.open('/a'),
+		s.setting('noStorage', true),
+		s.reload(),
+		s.link('/b'), s.link('/c'),
+		s.reload(),
+		s.expect({ url: '/c', page: 'c', stack: ['>/c'] }),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', stack: ['>/b', '/c'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/b', '/c'] }),
+		s.forward(),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b', '/c'] }),
+		s.setting('noStorage', false)
+	]
+});
+
+scenario({
+	id: 'B9-jump', title: 'Jumping back after a reload without session storage',
+	why: 'As B9, moving several entries at once.',
+	steps: [
+		s.open('/a'),
+		s.setting('noStorage', true),
+		s.reload(),
+		s.link('/b'), s.link('/c'), s.link('/d'),
+		s.reload(),
+		s.jump(-2),
+		s.expect({ url: '/b', page: 'b', stack: ['>/b', '/d'] }),
+		s.forward(),
+		s.expect({ url: '/c', page: 'c', stack: ['/b', '>/c', '/d'] }),
+		s.setting('noStorage', false)
+	]
+});

@@ -8,6 +8,7 @@ const browserName = process.env.BROWSER || 'chromium';
 const headed = !!process.env.HEADED;
 const slowMo = Number(process.env.SLOWMO || 0);
 const bfcache = process.env.BFCACHE !== '0';
+const noStorage = !!process.env.NOSTORAGE;
 const only = process.env.ONLY?.split(',');
 const concurrency = headed || slowMo ? 1 : Number(process.env.CONCURRENCY || 4);
 
@@ -99,6 +100,9 @@ for (let area of areas)
 			test(`[${id}] ${title}`, { timeout: 120000 }, async () => {
 				// a context is like a new private window, so nothing is shared between tests
 				let context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+				// as the test app's "no session storage" setting, from the start
+				if (noStorage)
+					await context.addInitScript(() => localStorage.setItem('fixture.noStorage', 'yes'));
 				try
 				{
 					let page = await context.newPage();

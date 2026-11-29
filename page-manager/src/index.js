@@ -445,13 +445,41 @@ function firstReachable()
 	return Math.max(i, 0);
 }
 
+// Adds a frame for a history entry the stack doesn't have, placed by its index, and returns its position. Frames already at that
+// index were for entries since replaced. Without an index, as for entries made before upgrading, the stack is started again
+function addUnknownEntry(state)
+{
+	let url = currentUrl();
+	let data = state.data?.route?.url == url ? { ...state.data } : { route: { url, path: url.split(/[?#]/)[0] } };
+	delete data.scrollY;
+	let frame = { uid: state.uid, index: state.index, data };
+	let current = stack[stackPointer];
+
+	if (state.index === undefined)
+	{
+		stack = [frame];
+		stackPointer = 0;
+		return 0;
+	}
+
+	stack = stack.filter(f => indexOf(f) != state.index);
+	let position = stack.findIndex(f => indexOf(f) > state.index);
+	if (position < 0)
+		position = stack.length;
+	stack.splice(position, 0, frame);
+	stackPointer = Math.max(stack.indexOf(current), 0);
+	return position;
+}
+
 // records a page load in the stack
 function completeLoad(data, page)
 {
 	// clean initial load
 	if (stackPointer == -1)
 	{
-		stack.push({ uid: 0, data, page, index: window.history.length - 1 });
+		// one already in the entry's state, if the stack was lost
+		let state = window.history.state;
+		stack.push({ uid: state?.uid ?? getNewUid(), data, page, index: state?.index ?? window.history.length - 1 });
 		stackPointer = 0;
 	}
 	// a page load of an entry we know, such as by reloading, or returning to it across a page load
@@ -472,7 +500,7 @@ function completeLoad(data, page)
 
 	// The browser made this entry, so it has no id yet. Giving it one means it can be recognised when it's returned to, and
 	// that the only entries without one are new ones the browser has just made, such as by changing the hash
-	tagEntry(stack[stackPointer].uid);
+	tagEntry(stack[stackPointer]);
 
 	// set initial page
 	emitUrlChanged(window.location.pathname + window.location.search + window.location.hash);
@@ -602,38 +630,37 @@ async function doUpdate(page, data) {
 	setTitle(page);
 }
 
+// A new frame uid, unique within the tab. They're based on the time, rather than just the stack, so as not to repeat those of
+// entries the stack doesn't have, such as after losing it without session storage
+let lastUid = 0;
 function getNewUid()
 {
-	let uid = -1;
-
-	for(let i = 0; i < stack.length; i++)
-		uid = Math.max(uid, stack[i].uid)
-
-	return uid + 1;
+	lastUid = Math.max(Date.now(), lastUid + 1, ...stack.map(frame => frame.uid + 1));
+	return lastUid;
 }
 
-// gives the browser's current history entry the id of a stack entry
-function tagEntry(uid)
+// Gives the browser's current history entry a frame's uid and index, keeping anything else the app has put in its state. The
+// index lets a frame be placed in the stack if the stack was lost, such as without session storage (see popstate)
+function tagEntry(frame)
 {
-	window.history.replaceState({ ...window.history.state, uid }, '');
+	window.history.replaceState({ ...window.history.state, ...historyState(frame)[0] }, '');
 }
 
 async function handleHistoryAction(event, url, data, page) {
 	if (event.action == 'push') {
 		let newUid = getNewUid()
 
-		// for an entry the browser has already made, such as by changing the hash, it just needs an id
-		if (event.browser)
-			tagEntry(newUid);
-		else
+		// an entry the browser has already made, such as by changing the hash, just needs tagging
+		if (!event.browser)
 			window.history.pushState({ uid: newUid }, null, url);
 
-		let index = newEntryIndex(stack[stackPointer]);
+		let frame = { uid: newUid, data, page, index: newEntryIndex(stack[stackPointer]) };
+		tagEntry(frame);
 
 		// remove future
 		stack.splice(stackPointer + 1, stack.length - stackPointer);
 
-		stack.push({ uid: newUid, data, page, index });
+		stack.push(frame);
 		stackPointer++;
 
 		emitUrlChanged(url);
@@ -655,9 +682,9 @@ async function handleHistoryAction(event, url, data, page) {
 		}
 		else
 		{
-			let newId = getNewUid();
-			window.history.replaceState({ uid: newId }, null, url);
-			stack[stackPointer] = { uid: newId, data, page, index: indexOf(stack[stackPointer]) };
+			let frame = { uid: getNewUid(), data, page, index: indexOf(stack[stackPointer]) };
+			window.history.replaceState(...historyState(frame));
+			stack[stackPointer] = frame;
 
 			emitUrlChanged(url);
 		}
@@ -687,6 +714,20 @@ function doNavigate(url, data, action = 'push') {
 	}
 
 	return go(url, data, { action, distance: 0 });
+}
+
+// Session storage, or null where it isn't available. Some browsers throw on just reading window.sessionStorage when it's
+// turned off
+function tabStorage()
+{
+	try
+	{
+		return window.sessionStorage ?? null;
+	}
+	catch(e)
+	{
+		return null;
+	}
 }
 
 function storageAvailable() {
@@ -775,11 +816,14 @@ window.addEventListener('pageshow', function(event) {
 // loaded again: by reloading, or returning to it across a page load. Only what survived being stored as JSON comes back
 function restoreData(url)
 {
-	let frame = window.history.state && stack.find(f => f.uid === window.history.state.uid);
-	if (!frame || frame.data.route?.url != url)
+	let state = window.history.state;
+	let frame = state && stack.find(f => f.uid === state.uid);
+	// the entry's own state, if the stack was lost, such as without session storage
+	let stored = frame ? frame.data : state?.data;
+	if (stored?.route?.url != url)
 		return null;
 
-	let data = { ...frame.data };
+	let data = { ...stored };
 	// where it was scrolled to when last left, which is out of date
 	delete data.scrollY;
 	return data;
@@ -808,10 +852,6 @@ export async function ready()
 	}
 
 	async function handlePopstate(context, pointer, direction, distance) {
-
-		// an entry we don't know, which shouldn't happen
-		if (!context)
-			return;
 
 		// data passed to back()
 		if (direction == 'back')
@@ -883,6 +923,10 @@ export async function ready()
 		}
 
 		let newPointer = stack.findIndex(f => f.uid == e.state.uid);
+		// An entry the stack doesn't have, as it was lost, such as without session storage. Its data was lost too, but the page
+		// for its url can still be shown. Its index in its state says where it goes
+		if (newPointer < 0)
+			newPointer = addUnknownEntry(e.state);
 		let context = stack[newPointer];
 
 		// by position, not uid: a replaced entry gets a new, highest, uid wherever it is
@@ -1078,7 +1122,7 @@ export function back(data, checkBeforeHide = true) {
 export function printStack() {
 	console.log("Stack pointer: " + stackPointer);
 	for(var i = 0; i < stack.length; i++)
-		console.log((i == stackPointer ? "-> " : "   ") + "UID: " + stack[i].uid + " URL: " + stack[i].data.route.url + " action: " + stack[i].data.event.action + " originalAction: " + stack[i].data.originalEvent.action);
+		console.log((i == stackPointer ? "-> " : "   ") + "UID: " + stack[i].uid + " URL: " + stack[i].data.route.url + " action: " + stack[i].data.event?.action + " originalAction: " + stack[i].data.originalEvent?.action);
 }
 
 // Moves through history by a number of entries, as Back and Forward do, resolving once the browser has. The popstate this
@@ -1101,9 +1145,11 @@ function traverse(delta)
 	});
 }
 
+// What each history entry's state holds: its frame's uid, its index, and its data, so that they can be recovered if the stack
+// is lost, such as without session storage
 function historyState(frame)
 {
-	return [{ uid: frame.uid }, '', frame.data.route.url];
+	return [{ uid: frame.uid, index: frame.index, data: storable(frame.data) }, '', frame.data.route.url];
 }
 
 // Rewrites history to be `target`, a list of frames, mostly from the stack, ending up at `pointer` in it.
@@ -1145,20 +1191,20 @@ async function rewriteHistory(target, pointer, thenPush = false, then = null)
 	let baseIndex = indexOf(stack[base]);
 	savePendingRewrite({ baseUid: stack[base].uid, baseIndex, target: target.map(f => ({ uid: f.uid, data: storable(f.data) })), common, pointer, thenPush, then });
 	await traverse(baseIndex - indexOf(stack[stackPointer]));
-	window.sessionStorage?.removeItem(PENDING_REWRITE);
+	tabStorage()?.removeItem(PENDING_REWRITE);
 
 	// the first frame which can be reached is removed, so it can only be replaced
 	if (common == reachable)
 	{
-		window.history.replaceState(...historyState(target[reachable]));
 		target[reachable].index = baseIndex;
+		window.history.replaceState(...historyState(target[reachable]));
 	}
 
 	// pushing discards any entries after, including other sites'
 	for (let frame of target.slice(entries.length))
 	{
-		window.history.pushState(...historyState(frame));
 		frame.index = indexOf(entries[entries.length - 1]) + 1;
+		window.history.pushState(...historyState(frame));
 		entries.push(frame);
 	}
 
@@ -1205,7 +1251,7 @@ async function navigateRemovingHistory(predicate, goThere, then)
 	let copyAfter = stackPointer > reachable;
 	savePendingRewrite({ baseUid: first.uid, baseIndex: indexOf(first), target: stack.slice(0, reachable + 1).map(f => ({ uid: f.uid, data: storable(f.data) })), common: reachable + 1, pointer: reachable, thenPush: true, then: { url: then.url, data: then.data, action: 'replace' }, copyAfter });
 	await traverse(distanceBetween(stack[stackPointer], first));
-	window.sessionStorage?.removeItem(PENDING_REWRITE);
+	tabStorage()?.removeItem(PENDING_REWRITE);
 	stack = stack.slice(0, reachable + 1);
 	stackPointer = reachable;
 	let page = await goThere('replace');
@@ -1259,14 +1305,14 @@ function resumeRewrite()
 	if (rewrite.common <= base)
 	{
 		let frame = rewrite.target[base];
-		window.history.replaceState(...historyState(frame));
 		frame.index = rewrite.baseIndex;
+		window.history.replaceState(...historyState(frame));
 		stack[base] = frame;
 	}
 	for (let frame of rewrite.target.slice(Math.max(rewrite.common, base + 1)))
 	{
-		window.history.pushState(...historyState(frame));
 		frame.index = indexOf(stack[stack.length - 1]) + 1;
+		window.history.pushState(...historyState(frame));
 		stack.push(frame);
 	}
 	stackPointer = stack.length - 1;

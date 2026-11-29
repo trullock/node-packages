@@ -18,6 +18,7 @@ npm run test:browser
 | `SLOWMO=500` | Slow each action down by this many milliseconds, one test at a time. Use with `HEADED` to watch |
 | `ONLY=A2,A3` | Run only these tests |
 | `BFCACHE=0` | Turn off the back/forward cache (Chromium browsers). Playwright usually does, but here it's on, as in real browsers |
+| `NOSTORAGE=1` | Run every test without session storage. Those which check entries from before a page load fail, which is expected. The `NS` tests cover this case in a normal run |
 | `CONCURRENCY=4` | Number of tests to run at once |
 | `SRC=path` | Test another copy of `src` |
 | `EXECUTABLE=path` | Use a particular browser executable |

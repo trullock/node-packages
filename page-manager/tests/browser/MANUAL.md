@@ -32,7 +32,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Back and forward](#back-and-forward) (4)
 - [Replacing](#replacing) (8)
 - [Staying on the same page](#staying-on-the-same-page) (21)
-- [Reloading and page loads](#reloading-and-page-loads) (17)
+- [Reloading and page loads](#reloading-and-page-loads) (19)
 - [Redirects and failures](#redirects-and-failures) (42)
 - [Unsaved changes](#unsaved-changes) (30)
 - [Signing in](#signing-in) (12)
@@ -41,6 +41,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Caching](#caching) (7, 3 known to fail)
 - [Parameters](#parameters) (13)
 - [Data passed to pages](#data-passed-to-pages) (13)
+- [Without session storage](#without-session-storage) (9)
 
 ## Basics
 
@@ -1417,6 +1418,66 @@ All of the URL should survive.
    - **Stack** is `/a  >/item/1?x=1#one` (`>` marks the current entry)
    - **Params** includes `id: "1"`, `x: "1"`, `hash: "one"`
    - **Errors** is empty
+
+### B9: Back after a reload without session storage
+
+Page Manager keeps history in session storage across page loads. Without it, such as when the browser has it turned off, it forgets the entries around the page reloaded, but going back and forward should still show the right pages, if without the data they were given.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no session storage**.
+3. Press the browser's **Reload** button (F5).
+4. In **Links**, click `/b`.
+5. In **Links**, click `/c`.
+6. Press the browser's **Reload** button (F5).
+7. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `>/c` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+10. Press the browser's **Back** button.
+11. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+12. Press the browser's **Forward** button.
+13. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+14. In **Settings**, untick **no session storage**.
+
+### B9-jump: Jumping back after a reload without session storage
+
+As B9, moving several entries at once.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no session storage**.
+3. Press the browser's **Reload** button (F5).
+4. In **Links**, click `/b`.
+5. In **Links**, click `/c`.
+6. In **Links**, click `/d`.
+7. Press the browser's **Reload** button (F5).
+8. Hold down the browser's **Back** button and choose the entry **2 places** back.
+9. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /d` (`>` marks the current entry)
+   - **Errors** is empty
+10. Press the browser's **Forward** button.
+11. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/b  >/c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+12. In **Settings**, untick **no session storage**.
 
 ## Redirects and failures
 
@@ -4275,4 +4336,229 @@ A page can add anything to the data it's given, which Page Manager can't check. 
    - **Visible pages** is only `b`, and that's the page you see
    - **Stack** is `/a  >/b  /c` (`>` marks the current entry)
    - **Data (some)** is `data`
+   - **Errors** is empty
+
+## Without session storage
+
+Page Manager keeps its record of history in session storage, so that it survives page loads. Some browsers don't have it, such as when site data is blocked. Page Manager then only knows the entries visited since the last page load, though each entry's own state still holds its page's data. In the test app, **no session storage** makes it unavailable, as blocking site data does, until it's unticked. Start each of these tests by ticking it and reloading.
+
+### NS1: Navigating works as normal
+
+Session storage is only needed across page loads.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no session storage**.
+3. Press the browser's **Reload** button (F5).
+4. In **Links**, click `/b`.
+5. In **Commands**, type `/c` into the box and click **navigate(value, { some: 'data' })**.
+6. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Data (some)** is `data`
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
+   - **Errors** is empty
+10. Hold down the browser's **Forward** button and choose the entry **2 places** forward.
+11. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### NS2: Reloading keeps the page and its data, but forgets the other entries
+
+The entry's own state has its data. The other entries are only known again once visited.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no session storage**.
+3. Press the browser's **Reload** button (F5).
+4. In **Links**, click `/b`.
+5. In **Commands**, type `/c` into the box and click **navigate(value, { some: 'data' })**.
+6. Press the browser's **Reload** button (F5).
+7. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `>/c` (`>` marks the current entry)
+   - **Data (some)** is `data`
+   - **Errors** is empty
+
+### NS3: Back and forward after reloading show the right pages, with their data
+
+Each entry is placed in the stack by the position held in its own state, as it's visited.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no session storage**.
+3. Press the browser's **Reload** button (F5).
+4. In **Commands**, type `/b` into the box and click **navigate(value, { some: 'data' })**.
+5. In **Links**, click `/c`.
+6. Press the browser's **Reload** button (F5).
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /c` (`>` marks the current entry)
+   - **Data (some)** is `data`
+   - **Errors** is empty
+9. Press the browser's **Back** button.
+10. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /b  /c` (`>` marks the current entry)
+   - **Data (some)** is `null`
+   - **Errors** is empty
+11. Hold down the browser's **Forward** button and choose the entry **2 places** forward.
+12. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
+   - **Errors** is empty
+
+### NS4: Unsaved changes are asked about after reloading
+
+As U15.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no session storage**.
+3. Press the browser's **Reload** button (F5).
+4. In **Links**, click `/b`.
+5. In **Settings**, untick **unsaved changes**.
+6. In **Links**, click `/dirty`.
+7. Press the browser's **Reload** button (F5).
+8. In **Settings**, tick **unsaved changes**.
+9. Press the browser's **Back** button.
+10. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+11. In the red dialog, click **Leave**.
+12. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### NS5: Finishing a wizard works as normal
+
+Removing history doesn't need session storage, unless it has to carry on after a page load.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no session storage**.
+3. Press the browser's **Reload** button (F5).
+4. In **Links**, click `/wizard/1`.
+5. In **Links**, click `/wizard/2`.
+6. Click **navigate('/done', removing /wizard/ entries)**.
+7. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `/a  >/done` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /done` (`>` marks the current entry)
+   - **Errors** is empty
+
+### NS6: Removing history works as normal
+
+As NS5.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no session storage**.
+3. Press the browser's **Reload** button (F5).
+4. In **Links**, click `/b`.
+5. In **Links**, click `/c`.
+6. In **Links**, click `/d`.
+7. In **Commands**, type `/c` into the box and click **removeHistory(value)**.
+8. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /b  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+9. Press the browser's **Back** button.
+10. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b  /d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### NS7: Finishing a wizard after reloading only removes the steps visited since
+
+A limitation: the steps before the reload aren't known, so can't be removed, and going back from the result returns to them. The step the reload was on can only be replaced, as nothing before it is known, so a copy of the result is left ahead.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no session storage**.
+3. Press the browser's **Reload** button (F5).
+4. In **Links**, click `/wizard/1`.
+5. In **Links**, click `/wizard/2`.
+6. Press the browser's **Reload** button (F5).
+7. In **Links**, click `/wizard/3`.
+8. Click **navigate('/done', removing /wizard/ entries)**.
+9. **Check that:**
+   - the address bar shows `/done`
+   - **Visible pages** is only `done`, and that's the page you see
+   - **Stack** is `>/done  /done` (`>` marks the current entry)
+   - **Errors** is empty
+10. Press the browser's **Back** button.
+11. **Check that:**
+   - the address bar shows `/wizard/1`
+   - **Visible pages** is only `wizard`, and that's the page you see
+   - **Stack** is `>/wizard/1  /done  /done` (`>` marks the current entry)
+   - **Errors** is empty
+
+### NS8: Replacing with the previous entry's URL after reloading
+
+A limitation: the previous entry isn't known, so the two aren't collapsed into one, and going back shows the same page again.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no session storage**.
+3. Press the browser's **Reload** button (F5).
+4. In **Links**, click `/b`.
+5. Press the browser's **Reload** button (F5).
+6. In **Commands**, type `/a` into the box and click **replace(value)**.
+7. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /a` (`>` marks the current entry)
+   - **Errors** is empty
+
+### NS9: Removing history after reloading doesn't go back before the reload
+
+As NS7. Entries from before the reload are kept.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Settings**, tick **no session storage**.
+3. Press the browser's **Reload** button (F5).
+4. In **Links**, click `/b`.
+5. In **Links**, click `/c`.
+6. Press the browser's **Reload** button (F5).
+7. In **Links**, click `/d`.
+8. In **Commands**, type `/b` into the box and click **removeHistory(value)**.
+9. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/c  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+10. Press the browser's **Back** button.
+11. Press the browser's **Back** button.
+12. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b  /c  /d` (`>` marks the current entry)
    - **Errors** is empty

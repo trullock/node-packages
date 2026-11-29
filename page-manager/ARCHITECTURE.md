@@ -27,10 +27,14 @@ The browser won't let us enumerate or edit its session history, so we keep a sha
 | `hiding` | Pages part way through hiding, so that showing one again waits for it |
 | `loadingPages` | Promises of pages part way through loading, by cache key, so that two navigations make one page |
 
-`uid` links a frame to its browser entry through `history.state.uid`. Entries made by `pushState` get one then. An entry
-made by a page load starts with **null** state, and is given its frame's uid by `completeLoad` (`tagEntry`, a
-`replaceState`). So the only entries with null state are new ones the browser has just made itself, such as by changing the
-hash, and entries from before an upgrade to this version.
+`uid` links a frame to its browser entry through `history.state.uid`, and `history.state.index` holds its `index`. Entries made
+by `pushState` get them then. An entry made by a page load starts with **null** state, and is given its frame's by
+`completeLoad` (`tagEntry`, a `replaceState`). So the only entries with null state are new ones the browser has just made
+itself, such as by changing the hash, and entries from before an upgrade to this version. Uids come from `getNewUid`, which is
+based on the time, so they're unique in the tab even if the stack is lost.
+
+If the stack is lost, such as without session storage, a `popstate` can be for an entry the stack doesn't have.
+`addUnknownEntry` places a frame for it by the index in its state, with only its url as data, and it's shown like any other.
 
 ### Invariants
 
@@ -189,6 +193,11 @@ bfcache, if the browser is at the entry it went back to. A page load then hides 
 
 ## Hard loads and bfcache
 
+Session storage is reached through `tabStorage()`, as some browsers throw on just reading `window.sessionStorage` when it's
+blocked. Without it, each entry's own `history.state` still holds its frame's uid, index and data (`historyState`), so
+`restoreData` and `addUnknownEntry` recover a page's data from there. The stack then only holds entries visited since the page
+load, so rewriting history can't reach further back.
+
 `beforeunload` stores the stack in `sessionStorage` **without page instances** (`storeStack`). Session storage is needed, as
 history entries can only be read one at a time, as they're visited, but Back and Forward, collapsing and `removeHistory` need
 them all. Data passed with navigations is checked to be JSON when it's passed (`checkData`), and anything a page adds to its
@@ -240,7 +249,7 @@ redirect, as calling `navigate()` inside `show()` used to get stuck. Upgrading m
 
 Outstanding defects only: the readme's changelog lists those fixed. **Yes** means reproduced in Chromium, and **Read** means
 found by reading the code. Each reproduced defect has a test with its id in [tests/browser](tests/browser/README.md), which
-fails until it's fixed, except B9, which needs session storage to fail.
+fails until it's fixed.
 
 ### A: likely in normal use
 
@@ -251,7 +260,6 @@ None outstanding.
 | # | Defect | Trigger and result | Reproduced |
 |---|---|---|---|
 | B7 | `purgeCache` removes the loading page and pages still in use | Nothing is visible, and the next navigation shows the error page | Yes |
-| B9 | A `popstate` for a uid missing from the stack is ignored | The URL changes but the page doesn't. Only if the stack was lost, such as when session storage is full or unavailable | Read |
 
 ## Testing
 

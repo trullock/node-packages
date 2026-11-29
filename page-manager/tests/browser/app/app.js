@@ -6,10 +6,18 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // --- settings, kept for the life of the tab so that they survive page loads ---
 
+// kept before session storage might be made unavailable, below. noStorage is in local storage, as it can't be in session storage
+const tabStorage = window.sessionStorage;
+const storageFor = name => name == 'noStorage' ? localStorage : tabStorage;
+
 const settings = {
-	get: name => (sessionStorage.getItem('fixture.' + name) ?? (name == 'unsaved' ? 'yes' : 'no')) == 'yes',
-	set: (name, value) => sessionStorage.setItem('fixture.' + name, value ? 'yes' : 'no')
+	get: name => (storageFor(name).getItem('fixture.' + name) ?? (name == 'unsaved' ? 'yes' : 'no')) == 'yes',
+	set: (name, value) => storageFor(name).setItem('fixture.' + name, value ? 'yes' : 'no')
 };
+
+// as when a browser has session storage turned off, which Page Manager uses to remember history across page loads
+if (settings.get('noStorage'))
+	Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('Session storage is turned off', 'SecurityError'); } });
 
 document.querySelectorAll('[data-setting]').forEach($input => {
 	$input.checked = settings.get($input.dataset.setting);

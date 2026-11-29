@@ -75,7 +75,7 @@ export const clearLog = button('clear', 'Clear log');
 export const pollute = button('pollute', 'page adds data which refers to itself');
 
 export const setting = (name, on) => step(
-	`In **Settings**, ${on ? 'tick' : 'untick'} **${{ signedIn: 'signed in', unsaved: 'unsaved changes', noCache: 'prevent back/forward cache', noErrorPage: 'no error page' }[name]}**.`,
+	`In **Settings**, ${on ? 'tick' : 'untick'} **${{ signedIn: 'signed in', unsaved: 'unsaved changes', noCache: 'prevent back/forward cache', noErrorPage: 'no error page', noStorage: 'no session storage' }[name]}**.`,
 	t => t.page.setChecked(`[data-setting=${name}]`, on));
 
 export const answer = choice => step(

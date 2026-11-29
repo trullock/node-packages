@@ -426,13 +426,47 @@ entries which were ahead.
 **Going back across a page load**, such as to before a reload, works whether or not the browser restored the page from its
 back/forward cache.
 
-This relies on session storage. Without it, history works only until the page is next loaded.
+This relies on session storage. See [Without session storage](#without-session-storage) for what happens without it.
 
 **Hash changes made by the browser**, such as by setting `location.hash` or following a `#fragment` link the app doesn't
 intercept, add an entry as `navigate()` would. As it's the same page, the page is updated, with the `push` action.
 
-Page Manager gives every history entry an id, stored in `history.state` under `uid`. Apps can use `history.state` for their own
-purposes, as long as they keep `uid`.
+Page Manager gives every history entry an id, its position in history, and the data its page was shown with, stored in
+`history.state` under `uid`, `index` and `data`. Apps can use `history.state` for their own purposes, as long as they keep
+those. Browsers limit how much history state can hold, which is another reason to keep data passed with navigations small.
+
+### Without session storage
+
+Page Manager keeps its record of history in session storage, so that it survives page loads. Some browsers don't have session
+storage, and Page Manager then carries on with less.
+
+**When it's missing.** Session storage can be unavailable when:
+
+- the person has blocked sites from saving data, in general or for this site, which most browsers allow. Reading
+  `window.sessionStorage` may then throw an error, which Page Manager allows for
+- the app is in an iframe on another site, and the browser blocks third-party storage, as Chrome can when third-party cookies are
+  blocked
+- the app is in an iframe sandboxed without `allow-same-origin`
+- the app is in an Android app's WebView which hasn't turned DOM storage on (`setDomStorageEnabled(true)`)
+- storage is turned off in the browser's advanced settings, such as Firefox's `dom.storage.enabled`
+- it's full. Session storage holds about 5MB for the site in a tab, so this is unlikely
+
+Private browsing has session storage in current browsers. Safari before version 11 (2017) had none in private browsing, but is
+long out of use.
+
+**What still works.** Navigating, back and forward, unsaved changes, redirects, errors and removing history all work as normal
+until the next page load. After a page load, such as reloading:
+
+- the page loaded is shown with the data it was given, from its own history entry
+- going back and forward shows the right pages, with their data, and Page Manager learns about each entry as it's visited
+
+**What doesn't.** After a page load, Page Manager only knows about the entries visited since, so:
+
+- `removeHistory()`, and `navigate()` with `removeHistory`, can't remove entries from before the page load. Finishing a wizard
+  which was reloaded part way through leaves the earlier steps in history
+- `replace()` with the URL of an entry from before the page load doesn't collapse the two, so going back shows the same page
+  again
+- `printStack()` only shows the entries visited since
 
 ## Unsaved changes
 
@@ -741,6 +775,7 @@ These options can be set as environment variables:
 | `SLOWMO=500` | Waits this many milliseconds before each action, running one test at a time |
 | `ONLY=A2,A3` | Runs only the tests with these ids |
 | `BFCACHE=0` | Turns off the back/forward cache, in Chromium-based browsers. It's on by default, as in real browsers |
+| `NOSTORAGE=1` | Runs every test without session storage. Tests which check entries from before a page load fail, as Page Manager can't know them then. See [Without session storage](#without-session-storage) |
 | `CONCURRENCY=4` | Sets how many tests run at once |
 | `SRC=path` | Tests another copy of the `src` folder |
 | `EXECUTABLE=path` | Uses a particular browser executable |
@@ -907,8 +942,8 @@ These need no changes, but an app might rely on how things used to work:
 - **`page-manager.url-changed` fires once a page is showing.** It used to fire as soon as the URL changed, so it also fired for
   pages which redirected, and once for each entry `removeHistory()` rewrote. Apps recording page views from it will record
   fewer, and the event now comes after the page's `show()` rather than before.
-- **`history.state` is used for every entry.** Page Manager stores its id in every history entry, under `uid`, keeping anything
-  else there.
+- **`history.state` is used for every entry.** Page Manager stores an id, position and data in every history entry, under
+  `uid`, `index` and `data`, keeping anything else there. Ids are no longer small numbers counting up from 0.
 - **Tabs open during the upgrade.** Entries made by page loads before the upgrade have no id, so going back to one is treated as
   a new entry. This only affects tabs which were open at the time.
 
@@ -952,6 +987,10 @@ Changes before 1.0 weren't recorded. From the 0.14 source, as well as everything
 - Data no longer comes back changed after a page load, as only JSON is accepted (B12)
 - `page-manager.url-changed` no longer fires for pages which redirect, or for each entry `removeHistory()` rewrites (A18)
 - `getPath()` encodes the hash, so the entry's URL matches the address bar (B13)
+- Without session storage, Back and Forward after a reload show the right pages, rather than changing the URL but not the page
+  (B9), and pages are given the data they were shown with
+- Removing history, finishing a wizard and collapsing entries work without session storage. Where reading
+  `window.sessionStorage` throws, as when site data is blocked, they stopped part way, leaving the browser on an earlier entry
 - Redirecting by `show()` during the first page load, or calling `show()`, `refresh()` or `navigate('#hash')` then, no longer
   throws and breaks history (A16)
 - Jumping several entries back or forward from a page with unsaved changes keeps the address bar where it was while asking,
