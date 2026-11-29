@@ -89,11 +89,33 @@ scenario({
 scenario({
 	id: 'B13', title: 'getPath() encodes the hash',
 	why: 'Its other values are encoded, and a URL given to \`navigate()\` should be what the address bar shows, so that the entry\'s URL matches it.',
-	now: 'The hash isn\'t encoded, so the entry\'s URL has a space where the address bar has \`%20\`.',
 	steps: [
 		s.open('/a'),
 		s.navigateToItemHash('a b'),
-		s.expect({ url: '/item/1#a%20b', page: 'item', stack: ['/a', '>/item/1#a%20b'] })
+		s.expect({ url: '/item/1#a%20b', page: 'item', stack: ['/a', '>/item/1#a%20b'], params: { hash: 'a b' } }),
+		s.reload(),
+		s.expect({ url: '/item/1#a%20b', page: 'item', params: { hash: 'a b' } })
+	]
+});
+
+scenario({
+	id: 'P8', title: 'getPath() leaves characters which are allowed in a hash readable',
+	why: 'Such as slashes and question marks, as browsers do.',
+	steps: [
+		s.open('/a'),
+		s.navigateToItemHash('x/y?z=1'),
+		s.expect({ url: '/item/1#x/y?z=1', page: 'item', params: { hash: 'x/y?z=1' } })
+	]
+});
+
+scenario({
+	id: 'P9', title: 'An encoded hash is given to the page decoded',
+	why: 'However the URL was made, such as by a link, the page gets the hash as it was meant.',
+	steps: [
+		s.open('/a#caf%C3%A9'),
+		s.expect({ url: '/a#caf%C3%A9', page: 'a', params: { hash: 'café' } }),
+		s.navigate('/b#100%'),
+		s.expect({ url: '/b#100%', page: 'b', params: { hash: '100%' } })
 	]
 });
 

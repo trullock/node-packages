@@ -39,7 +39,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 - [Removing history](#removing-history) (28)
 - [Doing things in quick succession](#doing-things-in-quick-succession) (11)
 - [Caching](#caching) (7, 3 known to fail)
-- [Parameters](#parameters) (11, 1 known to fail)
+- [Parameters](#parameters) (13)
 - [Data passed to pages](#data-passed-to-pages) (13)
 
 ## Basics
@@ -3947,8 +3947,6 @@ As A8. The route given to the page should be the real one.
 
 ### B13: getPath() encodes the hash
 
-**Known to fail.**
-
 Its other values are encoded, and a URL given to `navigate()` should be what the address bar shows, so that the entry's URL matches it.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -3957,9 +3955,47 @@ Its other values are encoded, and a URL given to `navigate()` should be what the
    - the address bar shows `/item/1#a%20b`
    - **Visible pages** is only `item`, and that's the page you see
    - **Stack** is `/a  >/item/1#a%20b` (`>` marks the current entry)
+   - **Params** includes `hash: "a b"`
+   - **Errors** is empty
+4. Press the browser's **Reload** button (F5).
+5. **Check that:**
+   - the address bar shows `/item/1#a%20b`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `hash: "a b"`
    - **Errors** is empty
 
-**What happened instead:** The hash isn't encoded, so the entry's URL has a space where the address bar has `%20`.
+### P8: getPath() leaves characters which are allowed in a hash readable
+
+Such as slashes and question marks, as browsers do.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `x/y?z=1` into the box and click **navigate(getPath('item', { id: 1, hash: value }))**.
+3. **Check that:**
+   - the address bar shows `/item/1#x/y?z=1`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `hash: "x/y?z=1"`
+   - **Errors** is empty
+
+### P9: An encoded hash is given to the page decoded
+
+However the URL was made, such as by a link, the page gets the hash as it was meant.
+
+1. Open a **new tab** (so that it has no history) and go to `/a#caf%C3%A9`.
+2. **Check that:**
+   - the address bar shows `/a#caf%C3%A9`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `hash: "café"`
+   - **Errors** is empty
+3. In **Commands**, type `/b#100%` into the box and click **navigate(value)**.
+4. **Check that:**
+   - the address bar shows `/b#100%`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `hash: "100%"`
+   - **Errors** is empty
 
 ### P6: A parameter called error
 

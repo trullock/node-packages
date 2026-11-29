@@ -183,7 +183,7 @@ getPath('view-thing', { thingId: 1, query: { tab: 'history' } }); // '/things/1?
 getPath('view-thing', { thingId: 1, hash: 'comments' });          // '/things/1#comments'
 ```
 
-At present the hash isn't encoded, unlike the other values (defect B13), so avoid spaces and other special characters in it.
+The hash is encoded too, leaving readable the characters which are allowed in one, such as `/` and `?`, as browsers do.
 
 ### Pages which must be registered
 
@@ -288,7 +288,7 @@ there.
 
 | Property | |
 |---|---|
-| Each parameter | Path parameters, query parameters and the hash, by name. `/things/1?tab=history#notes` gives `thingId: '1'`, `tab: 'history'` and `hash: 'notes'` |
+| Each parameter | Path parameters, query parameters and the hash, by name, decoded. `/things/1?tab=history#notes` gives `thingId: '1'`, `tab: 'history'` and `hash: 'notes'` |
 | `route.url` | The URL, as requested |
 | `route.path` | The URL's path, without the query string or hash |
 | `route.name` | The page's name, as registered |
@@ -901,6 +901,9 @@ These need no changes, but an app might rely on how things used to work:
 - **`Page` is exported**, as a base class for pages. Apps with their own can keep it. See [Writing pages](#writing-pages).
 - **A page with no title leaves the tab's title as it is.** Previously a `null` or `undefined` title set the title to "null"
   or "undefined".
+- **The hash is encoded and decoded.** `getPath()` now encodes `values.hash`, and pages are given `opts.hash` and
+  `opts.route.params.hash` decoded, so `#caf%C3%A9` gives `'café'`. Previously both were left as they were. Remove any
+  `decodeURIComponent()` of the hash.
 - **`page-manager.url-changed` fires once a page is showing.** It used to fire as soon as the URL changed, so it also fired for
   pages which redirected, and once for each entry `removeHistory()` rewrote. Apps recording page views from it will record
   fewer, and the event now comes after the page's `show()` rather than before.
@@ -948,6 +951,7 @@ Changes before 1.0 weren't recorded. From the 0.14 source, as well as everything
   Such data is now refused when passed, and anything a page adds to its data which can't be stored is left out
 - Data no longer comes back changed after a page load, as only JSON is accepted (B12)
 - `page-manager.url-changed` no longer fires for pages which redirect, or for each entry `removeHistory()` rewrites (A18)
+- `getPath()` encodes the hash, so the entry's URL matches the address bar (B13)
 - Redirecting by `show()` during the first page load, or calling `show()`, `refresh()` or `navigate('#hash')` then, no longer
   throws and breaks history (A16)
 - Jumping several entries back or forward from a page with unsaved changes keeps the address bar where it was while asking,

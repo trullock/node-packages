@@ -61,8 +61,28 @@ export function registerPage(opts) {
 export function getPath(name, values) {
 	let url = router.interpolate(name, values);
 	if (values?.hash)
-		url += '#' + values.hash;
+		url += '#' + encodeHash(values.hash);
 	return url;
+}
+
+// Encodes a hash as browsers do, leaving readable the characters which are allowed in one
+function encodeHash(hash)
+{
+	return encodeURIComponent(hash).replace(/%(?:24|26|2B|2C|2F|3A|3B|3D|3F|40)/gi, decodeURIComponent);
+}
+
+// The router gives the hash as it is in the url. Pages are given it decoded, as getPath() encodes it, and malformed encoding
+// is left as it is
+function decodeHash(hash)
+{
+	try
+	{
+		return decodeURIComponent(hash);
+	}
+	catch(e)
+	{
+		return hash;
+	}
 }
 
 export function refresh(checkBeforeHide = true) {
@@ -256,6 +276,9 @@ async function showPage(url, data, event, t)
 		data.event = event;
 		return showFailure(new PageNotFoundError(`Can't find page: '${url}'`), null, url, data, event, t);
 	}
+
+	if (routeResult.params.hash !== undefined)
+		routeResult.params.hash = decodeHash(routeResult.params.hash);
 
 	// parameters with these names are only in data.route.params
 	for (let key in routeResult.params)

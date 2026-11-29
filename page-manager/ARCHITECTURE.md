@@ -232,7 +232,7 @@ redirect, as calling `navigate()` inside `show()` used to get stuck. Upgrading m
 - Path params arrive decoded, so apps must not decode them again.
 - `path` keeps its case, so ids differing only by case have their own cached pages.
 - `getPath` takes query values as `{ query: { ... } }`, and throws for values it can't represent. It appends
-  `values.hash` unencoded.
+  `values.hash` encoded (`encodeHash`), and `showPage` decodes the router's raw hash for pages (`decodeHash`).
 - `hash`, `query` and `__proto__` can't be route params. Page Manager's own names (`RESERVED_DATA`) aren't copied from params onto `data`.
 - Routes are matched first-registered-first among equal priorities, and duplicate names throw.
 
@@ -252,7 +252,6 @@ None outstanding.
 |---|---|---|---|
 | B7 | `purgeCache` removes the loading page and pages still in use | Nothing is visible, and the next navigation shows the error page | Yes |
 | B9 | A `popstate` for a uid missing from the stack is ignored | The URL changes but the page doesn't. Only if the stack was lost, such as when session storage is full or unavailable | Read |
-| B13 | `getPath()` appends `values.hash` unencoded, although it encodes everything else | `getPath('item', { id: 1, hash: 'a b' })` gives `/item/1#a b`, so the entry's URL differs from the address bar's `#a%20b` | Yes |
 
 ## Testing
 
