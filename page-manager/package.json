@@ -1,6 +1,6 @@
 {
   "name": "@trullock/page-manager",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "A single page app manager: navigation, history, page lifecycles, redirects, unsaved changes and error pages",
   "keywords": [
     "spa",
