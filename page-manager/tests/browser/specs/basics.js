@@ -1,5 +1,6 @@
 import { area, scenario } from '../scenario.js';
 import * as s from '../steps.js';
+import assert from 'node:assert';
 
 area('Basics', 'Loading the app, and navigating with links.');
 
@@ -170,5 +171,36 @@ scenario({
 		s.open('/a'),
 		s.link('/untitled'),
 		s.expect({ url: '/untitled', page: 'untitled', title: 'Page a' })
+	]
+});
+
+const whenReady = (visible, page) => s.step(
+	['In the developer tools\' **Console**, run `whenReady`, which the test app sets once `await pageManager.ready()` has finished. It should be:', '', '   ```js', `   { visible: ${JSON.stringify(visible)}, page: ${JSON.stringify(page)} }`, '   ```'],
+	async t => assert.deepEqual(await t.page.evaluate(() => window.whenReady), { visible, page }), false);
+
+scenario({
+	id: 'Y1', title: 'ready() resolves once the first page is shown',
+	why: 'So that an app can do something once its first page is up. It resolves with the page. In the test app, \`/slow-load\` takes 0.8s to load.',
+	steps: [
+		s.open('/slow-load'),
+		whenReady(['slow-load'], 'slow-load')
+	]
+});
+
+scenario({
+	id: 'Y2', title: 'ready() waits for a redirect on the first page',
+	why: 'The first page shown is the one redirected to. In the test app, \`/redirect-boot\` redirects to \`/a\` from its \`boot()\`.',
+	steps: [
+		s.open('/redirect-boot'),
+		whenReady(['a'], 'a')
+	]
+});
+
+scenario({
+	id: 'Y3', title: 'ready() resolves with the error page if the first page fails',
+	why: 'The failure is shown with the error page, so \`ready()\` resolves with it, rather than rejecting.',
+	steps: [
+		s.open('/crash'),
+		whenReady(['error'], 'error')
 	]
 });

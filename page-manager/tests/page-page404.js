@@ -1,6 +1,6 @@
 import './page404.htm'
 import Page from './page.js';
-import {registerPage, PageShowError} from '@trullock/page-manager';
+import {registerPage} from '@trullock/page-manager';
 import { loadMarkup } from './helpers.js';
 
 export default registerPage({
@@ -11,8 +11,10 @@ export default registerPage({
 
 		title = "Page 404";
 
-		constructor($page) {
-			super($page);
+		// shown in place of the page which wasn't found, with its error
+		show(opts) {
+			this.$page.querySelector('.js-error').textContent = opts.error?.message ?? '';
+			return super.show(opts);
 		}
 	}
 });

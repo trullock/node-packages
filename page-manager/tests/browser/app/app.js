@@ -360,4 +360,6 @@ await pageManager.init({
 		$('#dialog').style.display = 'block';
 	})
 });
-await pageManager.ready();
+let firstPage = await pageManager.ready();
+// what was showing when ready() resolved, and the page it resolved with, for the tests of it
+window.whenReady = { visible: getState().visible, page: firstPage?.$page?.dataset.page ?? null };

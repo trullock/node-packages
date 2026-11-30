@@ -1,6 +1,6 @@
 import './page4.htm'
 import Page from './page.js';
-import {registerPage, PageShowError} from '@trullock/page-manager';
+import {registerPage, replace} from '@trullock/page-manager';
 import { loadMarkup } from './helpers.js';
 
 export default registerPage({
@@ -15,9 +15,10 @@ export default registerPage({
 			super($page);
 		}
 
+		// redirects: replace(), then return straight away, without waiting for it
 		show(opts)
 		{
-			throw new PageShowError('/page1', 'Cant show page4, showing page1 instead', {}, 'replace')
+			replace('/page1');
 		}
 	}
 });

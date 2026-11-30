@@ -9,12 +9,14 @@ import pageX from './page-pageX.js'
 import page404 from './page-page404.js'
 import pageShowFail from './page-show-fail.js'
 import pageQuery from './page-pageQuery.js'
+import pageError from './page-error.js'
 
 window.addEventListener('DOMContentLoaded', async function () {
 
 	await pageManager.init({
 		error404PageName: 'page404',
 		defaultPageName: 'page1',
+		loadingPageName: 'loading',
 		beforeHide: message => new Promise(resolve => {
 			resolve(confirm(message))
 		})

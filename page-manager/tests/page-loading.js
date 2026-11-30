@@ -7,12 +7,5 @@ export default registerPage({
 	name: 'loading', 
 	route: '/loading', 
 	loadMarkup,
-	pageClass: class extends Page {
-
-		static existingDomSelector = '#page-loading';
-
-		constructor($page) {
-			super($page);
-		}
-	}
+	pageClass: class extends Page { }
 });

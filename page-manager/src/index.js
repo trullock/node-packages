@@ -284,7 +284,9 @@ function go(url, data, event)
 		return whenNotRewriting().then(() => go(url, data, event));
 
 	let navigation = beginTransition(url, event);
-	return showPage(url, data, navigation.event, navigation);
+	// kept, so that ready() can wait for whichever navigation shows the first page
+	navigation.shown = showPage(url, data, navigation.event, navigation);
+	return navigation.shown;
 }
 
 // History is rewritten (see rewriteHistory) one rewrite at a time, in the order asked for: rewriteQueue is the last, and
@@ -892,7 +894,7 @@ window.addEventListener('pageshow', function(event) {
 	if(event.persisted)
 	{
 		loadStack(true);
-		resumeRewrite();
+		resumeRewrite()?.catch?.(e => console.error(e));
 	}
 });
 
@@ -928,13 +930,6 @@ export async function ready()
 			e.returnValue = message;
 		}
 	});
-
-	// TODO: why isnt this awaited?
-	if (!resumeRewrite())
-	{
-		let url = currentUrl();
-		go(url, restoreData(url), { action: 'load', distance: 0 }).catch(e => console.error(e));
-	}
 
 	async function handlePopstate(context, pointer, direction, distance) {
 
@@ -1045,6 +1040,40 @@ export async function ready()
 	{
 		window.addEventListener("beforeunload", storeStack);
 	}
+
+	// Once listening, as finishing a rewrite moves through history. The first page is the current URL's, unless a rewrite was
+	// part way through when the page loaded, which carries on
+	let first = resumeRewrite();
+	if (!first)
+	{
+		let url = currentUrl();
+		first = go(url, restoreData(url), { action: 'load', distance: 0 });
+	}
+	return firstPageShown(first);
+}
+
+// Waits for the first page to be shown, which may be by a navigation which took over from the first, such as a redirect, and
+// resolves with it. A failure is logged, as ready() is often not awaited, and it resolves with whatever is showing, such as the
+// error page
+async function firstPageShown(first)
+{
+	await first.catch(e => console.error(e));
+
+	let waitedFor = new Set();
+	while (true)
+	{
+		if (rewrites)
+		{
+			await whenNotRewriting();
+			continue;
+		}
+		if (!transition || transition.done || waitedFor.has(transition))
+			break;
+		waitedFor.add(transition);
+		await transition.shown?.catch(e => console.error(e));
+	}
+
+	return visible?.page ?? null;
 }
 
 // the url in the address bar, as a path with any query and hash
@@ -1452,7 +1481,7 @@ function resumeRewrite()
 	stackPointer = stack.length - 1;
 
 	let then = rewrite.then;
-	(async () => {
+	return (async () => {
 		if (then)
 		{
 			await go(then.url, then.data, { action: then.action, distance: 0 });
@@ -1465,9 +1494,7 @@ function resumeRewrite()
 		stackPointer = rewrite.pointer;
 		let url = currentUrl();
 		await go(url, restoreData(url), { action: 'load', distance: 0 });
-	})().catch(e => console.error(e));
-
-	return true;
+	})();
 }
 
 // Removes the entries the predicate matches, staying on the current page, which isn't removed. Resolves once it's done

@@ -1,12 +1,25 @@
 {
   "name": "@trullock/page-manager",
-  "version": "1.4.0",
-  "description": "Single page app manager",
+  "version": "2.0.0",
+  "description": "A single page app manager: navigation, history, page lifecycles, redirects, unsaved changes and error pages",
+  "keywords": [
+    "spa",
+    "single-page-application",
+    "router",
+    "history",
+    "navigation",
+    "pages"
+  ],
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./package.json": "./package.json"
   },
   "module": "./src/index.js",
   "type": "module",
+  "sideEffects": false,
+  "files": [
+    "src"
+  ],
   "scripts": {
     "build": "webpack --mode=development",
     "tests": "node ./tests/tests.js",
@@ -16,9 +29,14 @@
   },
   "author": "Trullock",
   "license": "ISC",
+  "homepage": "https://github.com/trullock/node-packages/tree/main/page-manager#readme",
+  "bugs": {
+    "url": "https://github.com/trullock/node-packages/issues"
+  },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/trullock/node-packages.git"
+    "url": "git+https://github.com/trullock/node-packages.git",
+    "directory": "page-manager"
   },
   "publishConfig": {
     "access": "public"

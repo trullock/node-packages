@@ -17,9 +17,8 @@ export default pageManager.registerPage({
 			super($page);
 
 			$page.querySelector('.btnRemove').addEventListener('click', e => {
-				pageManager.removeHistory(state => {
-					return state.page.type == 'A';
-				})
+				// entries for pages 1 and 2. entry.page is missing for entries from before a reload, so this goes by the route
+				pageManager.removeHistory(entry => ['page1', 'page2'].includes(entry.data.route.name));
 			})
 		}
 	}

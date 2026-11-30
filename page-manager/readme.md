@@ -353,6 +353,9 @@ await pageManager.ready();
 `init()` shows the loading page, so it's up while the app does anything else it needs to before showing a page, such as
 signing in. `ready()` then shows the page for the current URL, and starts listening to the browser's Back and Forward buttons.
 
+It returns a promise, resolved once the first page is showing, with that page. If the first page redirects, that's the page
+redirected to, and if it fails, the error page. It doesn't reject: any failure is logged to the console.
+
 | Option | Default | |
 |---|---|---|
 | `attachMarkup` | Appends to `document.body` | `($html) => {}`. Adds a page's markup to the document |
@@ -749,7 +752,7 @@ This is useful for highlighting the current link in a menu, or recording page vi
 |---|---|
 | `registerPage(options)` | Registers a page. See [Registering pages](#registering-pages) |
 | `init(options)` | Starts Page Manager, showing the loading page. See [Starting up](#starting-up) |
-| `ready()` | Shows the first page, and starts following history |
+| `ready()` | Shows the first page, and starts following history. Resolves with the first page, once it's showing |
 | `getPath(name, values)` | Builds a page's URL. `values` has its parameters, with query values under `query`, and the hash under `hash` |
 | `navigate(url, data, options)` | Goes to a URL, adding a history entry. `url` can be `'goal'`, or just a hash. `data` must be [JSON](#data-must-be-json), here and below. `options` is `{ checkBeforeHide = true, removeHistory }`, or just `checkBeforeHide`. See [Removing history](#removing-history) |
 | `replace(url, data, checkBeforeHide = true)` | Goes to a URL, changing the current history entry |
@@ -834,9 +837,9 @@ npm run test:manual
 Each release lists what's changed. **Upgrading** says what to change in an app, for breaking changes and for behaviour which an
 app might rely on.
 
-### Unreleased
+### 2.0.0
 
-This includes breaking changes, so is intended to be released as 2.0.0.
+This includes breaking changes.
 
 #### Upgrading from 1.x
 
@@ -921,6 +924,9 @@ something different for `replace`, such as skipping work, now do so on refresh a
 
 These need no changes, but an app might rely on how things used to work:
 
+- **`ready()` resolves once the first page is showing**, with that page. It used to resolve straight away, so anything after
+  `await pageManager.ready()` now runs later, after the first page's `boot()` and `show()`. Don't await it from code which
+  those need to run first.
 - **Quick navigations.** A navigation which starts before the last has finished now takes over from it, so the last is never
   shown. A page's `show()` may be called, and then the page hidden or never shown, if someone moves on quickly. Clicking two
   links in quick succession leaves one history entry, for the second.
@@ -984,6 +990,7 @@ Changes before 1.0 weren't recorded. From the 0.14 source, as well as everything
 
 **Fixed**
 
+- The published package contains only the source and readme, not the tests (63 files down to 4)
 - Removing history, or collapsing entries with `replace()`, after a reload no longer throws and breaks history (A5)
 - The loading page is no longer left up after an unexpected error (A14)
 - Going back through a page which failed, or navigating after a page failed to load, no longer throws (E7, E8)

@@ -15,6 +15,9 @@ export default async () => {
 		},
 		mode: 'development',
 		devtool: 'source-map',
+		// The test pages register themselves when imported, and are in this package, which package.json says has no side
+		// effects, so would otherwise be left out
+		optimization: { sideEffects: false },
 		module: {
 			rules: [
 				{

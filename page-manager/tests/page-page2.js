@@ -10,8 +10,6 @@ export default registerPage({
 	pageClass: class extends Page {
 
 		title = "Page 2";
-
-		type = 'A';
 		
 		constructor($page) {
 			super($page);

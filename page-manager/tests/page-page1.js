@@ -11,8 +11,6 @@ export default registerPage({
 
 		title = "Page 1";
 
-		type = 'A';
-
 		constructor($page) {
 			super($page);
 

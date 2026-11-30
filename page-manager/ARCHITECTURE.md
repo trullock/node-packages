@@ -49,8 +49,9 @@ If the stack is lost, such as without session storage, a `popstate` can be for a
 ## Startup
 
 1. `init(opts)`: merge options, `loadStack(false)`, load and show the loading page.
-2. `ready()`: start `go(<current url>, restoreData(url), load)` (not awaited) and attach `popstate` and
-   `beforeunload` listeners.
+2. `ready()`: attach the `popstate` and `beforeunload` listeners, then `resumeRewrite()` or `go(<current url>,
+   restoreData(url), load)`, and resolve once the first page is showing (`firstPageShown`, which follows takeovers by each
+   navigation's `shown` promise).
 
 They are separate so that an app can show the loader while, for example, auth initialises.
 
@@ -272,8 +273,6 @@ Behaviour which is as intended at present, or forced by browsers, but might be i
 
 ### Tidying
 
-- `ready()` doesn't wait for the first page to be shown (the `TODO: why isnt this awaited?` in `ready`), so apps can't wait for
-  it. Returning that promise would let them, but would delay anything awaiting `ready()` now.
 - The `TODO: 404 and error too?` in `initLoading`: loading the error pages at startup would let them be shown if the network
   fails later.
 - `loadStack`'s guess that a page restored with no `history.state` is one entry on (`stackPointer++`) only applies to entries
@@ -282,8 +281,7 @@ Behaviour which is as intended at present, or forced by browsers, but might be i
   would be simpler.
 - `init()` or `ready()` called twice would add their listeners twice. Not tested.
 - The old manual test app (`tests/*.htm`, `tests/page-*.js`, `npm run build`, `npm run tests`) and its webpack and Babel
-  dependencies are superseded by `tests/browser`, so could go.
-- `package.json` has no `files` list, so the tests are published to npm with the package.
+  dependencies are superseded by `tests/browser`, so could go. It's been updated for 2.0.0, so works until then.
 
 ### Upgrading the apps
 
@@ -307,4 +305,6 @@ ukra-membership's `claude-todo.md`.
 ## Testing
 
 [tests/browser](tests/browser/README.md) has tests which run in a real browser, with instructions for doing each by hand.
-`npm run build` and `npm run tests` serve an older manual app.
+`npm run build` and `npm run tests` serve an older manual app, updated for 2.0.0, at <http://localhost:3000>: `build` bundles it
+with webpack and watches for changes, and `tests` serves it. It shows a redirect (`/page4`), not found (`/page/C`,
+`/dont-exist`), the error page (`/show-fail`) and removing history (page 3's button).

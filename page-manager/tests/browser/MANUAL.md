@@ -28,7 +28,7 @@ Tests marked **known to fail** are for defects which existed when they were writ
 
 ## Contents
 
-- [Basics](#basics) (15)
+- [Basics](#basics) (18)
 - [Back and forward](#back-and-forward) (5)
 - [Replacing](#replacing) (8)
 - [Staying on the same page](#staying-on-the-same-page) (25)
@@ -307,6 +307,39 @@ Both use the same page, but they're different URLs, so the 404 page should be hi
    - the tab's title is "Page a"
    - the **Stack** entry marked `>` is the same as the address bar
    - **Errors** is empty
+
+### Y1: ready() resolves once the first page is shown
+
+So that an app can do something once its first page is up. It resolves with the page. In the test app, `/slow-load` takes 0.8s to load.
+
+1. Open a **new tab** (so that it has no history) and go to `/slow-load`.
+2. In the developer tools' **Console**, run `whenReady`, which the test app sets once `await pageManager.ready()` has finished. It should be:
+ 
+    ```js
+    { visible: ["slow-load"], page: "slow-load" }
+    ```
+
+### Y2: ready() waits for a redirect on the first page
+
+The first page shown is the one redirected to. In the test app, `/redirect-boot` redirects to `/a` from its `boot()`.
+
+1. Open a **new tab** (so that it has no history) and go to `/redirect-boot`.
+2. In the developer tools' **Console**, run `whenReady`, which the test app sets once `await pageManager.ready()` has finished. It should be:
+ 
+    ```js
+    { visible: ["a"], page: "a" }
+    ```
+
+### Y3: ready() resolves with the error page if the first page fails
+
+The failure is shown with the error page, so `ready()` resolves with it, rather than rejecting.
+
+1. Open a **new tab** (so that it has no history) and go to `/crash`.
+2. In the developer tools' **Console**, run `whenReady`, which the test app sets once `await pageManager.ready()` has finished. It should be:
+ 
+    ```js
+    { visible: ["error"], page: "error" }
+    ```
 
 ## Back and forward
 
