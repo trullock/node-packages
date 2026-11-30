@@ -262,3 +262,47 @@ scenario({
 		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/crash-update'] })
 	]
 });
+
+scenario({
+	id: 'S17', title: 'Navigating to just a query',
+	why: '\`navigate(\'?page=2\')\` is short for the current path with that query, as for a hash.',
+	steps: [
+		s.open('/b#one'),
+		s.navigate('?x=1'),
+		s.expect({ url: '/b?x=1', page: 'b', params: { x: '1' }, stack: ['/b#one', '>/b?x=1'] }),
+		s.replace('?x=2'),
+		s.expect({ url: '/b?x=2', page: 'b', params: { x: '2' }, stack: ['/b#one', '>/b?x=2'] })
+	]
+});
+
+scenario({
+	id: 'S18', title: 'Navigating to the same hash again adds another entry',
+	why: 'As with any link followed twice.',
+	steps: [
+		s.open('/a'),
+		s.navigate('#x'), s.navigate('#x'),
+		s.expect({ url: '/a#x', page: 'a', stack: ['/a', '/a#x', '>/a#x'] })
+	]
+});
+
+scenario({
+	id: 'S19', title: 'Replacing with the current URL updates the page',
+	why: 'It\'s the same page and URL, so the page is updated, and history stays as it is.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.clearLog(),
+		s.replace('/b'),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b'], calls: ['update b (replace)'] })
+	]
+});
+
+scenario({
+	id: 'S20', title: 'refresh() after show() shows the entry\'s own page',
+	why: 'Refreshing shows the entry again, which is for its own URL, not the page shown in its place.',
+	steps: [
+		s.open('/b'),
+		s.show('/a'),
+		s.refresh(),
+		s.expect({ url: '/b', page: 'b', stack: ['>/b'] })
+	]
+});

@@ -44,7 +44,7 @@ If the stack is lost, such as without session storage, a `popstate` can be for a
    page last shown for the entry.
 3. Stack order matches browser order. **Uids are identities, not positions**: `replace` allocates a new
    maximum uid wherever the frame is. So direction is worked out from positions.
-4. Only the current `transition` changes anything. One taken over from stops at its next `check(t)`.
+4. Only the current `transition` changes anything. One taken over from stops at its next `check(navigation)`.
 
 ## Startup
 
@@ -85,7 +85,7 @@ same navigation, such as for an interrupt, call `showPage` with the same transit
 This is how pages redirect, by calling `replace()` or `navigate()` from `boot()` or `show()`, and how quick clicks work.
 `takeovers` counts consecutive takeovers; beyond 10, `showRoute` throws "Too many redirects", which shows the error page.
 
-`check(t)` after each `await` throws `Superseded` in a navigation taken over from. `abandon` then hides any page it had
+`check(navigation)` after each `await` throws `Superseded` in a navigation taken over from. `abandon` then hides any page it had
 started showing, unless the new navigation is showing it.
 
 ### `showPage(url, data, event, t)`
@@ -137,7 +137,7 @@ takeover reuses. One which redirects from `boot()` doesn't yet.
 | Anything else, also logged | `errorPageName` |
 
 A missing 404 or 403 page falls back to the error page. The page is given `data.error`. `showFailure` hides the visible page,
-makes the history change if that hadn't happened yet (`t.recorded`), and records the page shown as the frame's page, keeping
+makes the history change if that hadn't happened yet (`navigation.recorded`), and records the page shown as the frame's page, keeping
 the failing url and data, so that returning to the frame tries again. Without a page to show, or if it fails, the loading page
 is hidden and the original error thrown.
 
@@ -245,21 +245,64 @@ redirect, as calling `navigate()` inside `show()` used to get stuck. Upgrading m
 - `hash`, `query` and `__proto__` can't be route params. Page Manager's own names (`RESERVED_DATA`) aren't copied from params onto `data`.
 - Routes are matched first-registered-first among equal priorities, and duplicate names throw.
 
-## Defects
+## Work to do
 
-Outstanding defects only: the readme's changelog lists those fixed. **Yes** means reproduced in Chromium, and **Read** means
-found by reading the code. Each reproduced defect has a test with its id in [tests/browser](tests/browser/README.md), which
-fails until it's fixed.
-
-### A: likely in normal use
+### Defects
 
 None outstanding.
 
-### B: less likely
+The last rescan (2026-11-29) probed the takeover of navigations, history rewriting, errors in apps' own code (`hide`,
+`beforeHide`, the `beforeHide` and `pageInterrupt` options), interrupts which loop, more history than the browser keeps, and
+running without session storage. What it found is fixed, and has tests, the last being B16 and B17 (2026-11-30).
 
-| # | Defect | Trigger and result | Reproduced |
+### Limitations to decide on
+
+Behaviour which is as intended at present, or forced by browsers, but might be improved.
+
+| # | Limitation | Why | Possible improvement |
 |---|---|---|---|
-| B7 | `purgeCache` removes the loading page and pages still in use | Nothing is visible, and the next navigation shows the error page | Yes |
+| L1 | Without session storage, after a page load, entries from before it aren't known, so `removeHistory()` can't remove them, and `replace()` can't collapse into one (tests NS7–NS9) | Browsers only expose `history.state` for the entry they're on | None found: copying the whole stack into each entry's state goes out of date when returning to an older entry across a page load |
+| L2 | Entries before another site's can't be removed (tests X12–X14) | Going back past another site loads an earlier page of the app, and Chrome gives it, if restored by bfcache, session storage as it was before the other site was visited, so the rest of the rewrite can't be found | Pass the pending rewrite another way, such as `localStorage` keyed by a tab id. Duplicated tabs would share the id, so would need telling apart |
+| L3 | The first entry can only be replaced, so removing it leaves a copy of the page ended on after it (tests B5, W3, X6) | Browsers can't remove entries, and can only discard those after the current one by adding one | None: a browser limitation |
+| L4 | Data passed with a navigation must be JSON (tests D11–D13) | It's kept across page loads in session storage, and in each entry's state | Keep it in each entry's state only, by structured clone, which also keeps dates, maps and so on. Session storage would still need JSON for the stack |
+| L5 | A navigation started after the last has finished, even to the same URL, adds an entry, so a button activated twice in a row adds two (test S18) | Two navigations are two entries, as in any website | Apps disable buttons once used. Page Manager could ignore a navigation to the URL already showing, but that's sometimes wanted |
+| L6 | If the browser doesn't move during a history rewrite, Page Manager carries on after 3 seconds (`traverse`) | So that it can't hang forever | The stack may then be out of step with the browser. Not seen in testing |
+| L7 | The limits of 10 redirects and 10 interrupts aren't configurable | | An option, if an app needs more |
+| L8 | The router gives the hash undecoded, so Page Manager decodes it (`decodeHash`) | The router's choice, in its 2.0 | Decode it in the router, in a later major version |
+
+### Tidying
+
+- `ready()` doesn't wait for the first page to be shown (the `TODO: why isnt this awaited?` in `ready`), so apps can't wait for
+  it. Returning that promise would let them, but would delay anything awaiting `ready()` now.
+- The `TODO: 404 and error too?` in `initLoading`: loading the error pages at startup would let them be shown if the network
+  fails later.
+- `loadStack`'s guess that a page restored with no `history.state` is one entry on (`stackPointer++`) only applies to entries
+  from before the upgrade which tags every entry, so can go after a while.
+- `printStack()` is the only view of the stack, which the test app parses from the console. A function returning the stack
+  would be simpler.
+- `init()` or `ready()` called twice would add their listeners twice. Not tested.
+- The old manual test app (`tests/*.htm`, `tests/page-*.js`, `npm run build`, `npm run tests`) and its webpack and Babel
+  dependencies are superseded by `tests/browser`, so could go.
+- `package.json` has no `files` list, so the tests are published to npm with the package.
+
+### Upgrading the apps
+
+Both apps need changes to upgrade to 2.0.0. They're listed in each: governor-rub's `docs/page-manager-2-upgrade.md`, and
+ukra-membership's `claude-todo.md`.
+
+## Robustness
+
+- **Apps' code failing.** A page's `hide()` failing is logged and the navigation carries on (`hidePage`). Its `beforeHide()`
+  failing is logged and taken as nothing to ask about (`pageBeforeHide`). The `beforeHide` option failing is logged and taken
+  as an answer to stay (`ask`). `pageInterrupt` failing is an error like any other, so shows the error page.
+- **Loops.** Over 10 interrupts in one navigation (`navigation.interrupts`), or 10 redirects in a row (`navigation.takeovers`), show the error
+  page. A takeover only counts as a redirect when the navigation taken over is running its page's code (`navigation.inPageCode`, set by
+  `inPageCode` around `boot()`, `show()` and `update()`), and the new one wasn't started by a person (`startedByPerson`). That's
+  told by `window.event` being a trusted event, which it is in the app's click handler, or by it being Back, Forward, the
+  address bar, or an answer to the unsaved-changes dialog (`answeredByPerson`). Page code runs synchronously within the click
+  handler until it first awaits, so a navigation started while it's running (`inPageCodeNow`) is always the page's.
+- **Rewrites one at a time.** History rewrites are queued (`exclusively`, `rewriteQueue`), and a navigation which starts while
+  one is pending waits for it (`go`). With none pending it starts straight away, which redirects rely on.
 
 ## Testing
 

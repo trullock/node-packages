@@ -29,19 +29,19 @@ Tests marked **known to fail** are for defects which existed when they were writ
 ## Contents
 
 - [Basics](#basics) (15)
-- [Back and forward](#back-and-forward) (4)
+- [Back and forward](#back-and-forward) (5)
 - [Replacing](#replacing) (8)
-- [Staying on the same page](#staying-on-the-same-page) (21)
-- [Reloading and page loads](#reloading-and-page-loads) (19)
-- [Redirects and failures](#redirects-and-failures) (42)
-- [Unsaved changes](#unsaved-changes) (30)
-- [Signing in](#signing-in) (12)
-- [Removing history](#removing-history) (28)
-- [Doing things in quick succession](#doing-things-in-quick-succession) (11)
-- [Caching](#caching) (7, 3 known to fail)
+- [Staying on the same page](#staying-on-the-same-page) (25)
+- [Reloading and page loads](#reloading-and-page-loads) (20)
+- [Redirects and failures](#redirects-and-failures) (45)
+- [Unsaved changes](#unsaved-changes) (35)
+- [Signing in](#signing-in) (14)
+- [Removing history](#removing-history) (34)
+- [Doing things in quick succession](#doing-things-in-quick-succession) (14)
+- [Caching](#caching) (10)
 - [Parameters](#parameters) (13)
 - [Data passed to pages](#data-passed-to-pages) (13)
-- [Without session storage](#without-session-storage) (9)
+- [Without session storage](#without-session-storage) (10)
 
 ## Basics
 
@@ -406,6 +406,20 @@ Entries must be told apart by more than their URL.
    - **Visible pages** is only `a`, and that's the page you see
    - **Stack** is `>/a  /b` (`>` marks the current entry)
    - **Log** is `hide b`, `show a (back)`
+   - **Errors** is empty
+
+### H5: Data passed to back() reaches the page
+
+Such as to tell the page returned to what happened. In the test app, **back()** passes `{ some: 'from back' }`.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **back()**.
+4. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `from back`
    - **Errors** is empty
 
 ## Replacing
@@ -1030,6 +1044,67 @@ Refreshing updates the page, which can fail like anything else, so the error pag
    - **Stack** is `>/a  /crash-update` (`>` marks the current entry)
    - **Errors** is empty
 
+### S17: Navigating to just a query
+
+`navigate('?page=2')` is short for the current path with that query, as for a hash.
+
+1. Open a **new tab** (so that it has no history) and go to `/b#one`.
+2. In **Commands**, type `?x=1` into the box and click **navigate(value)**.
+3. **Check that:**
+   - the address bar shows `/b?x=1`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/b#one  >/b?x=1` (`>` marks the current entry)
+   - **Params** includes `x: "1"`
+   - **Errors** is empty
+4. In **Commands**, type `?x=2` into the box and click **replace(value)**.
+5. **Check that:**
+   - the address bar shows `/b?x=2`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/b#one  >/b?x=2` (`>` marks the current entry)
+   - **Params** includes `x: "2"`
+   - **Errors** is empty
+
+### S18: Navigating to the same hash again adds another entry
+
+As with any link followed twice.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Commands**, type `#x` into the box and click **navigate(value)**.
+3. In **Commands**, type `#x` into the box and click **navigate(value)**.
+4. **Check that:**
+   - the address bar shows `/a#x`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a  /a#x  >/a#x` (`>` marks the current entry)
+   - **Errors** is empty
+
+### S19: Replacing with the current URL updates the page
+
+It's the same page and URL, so the page is updated, and history stays as it is.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **Clear log**.
+4. In **Commands**, type `/b` into the box and click **replace(value)**.
+5. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  >/b` (`>` marks the current entry)
+   - **Log** is `update b (replace)`
+   - **Errors** is empty
+
+### S20: refresh() after show() shows the entry's own page
+
+Refreshing shows the entry again, which is for its own URL, not the page shown in its place.
+
+1. Open a **new tab** (so that it has no history) and go to `/b`.
+2. In **Commands**, type `/a` into the box and click **show(value)**.
+3. Click **refresh()**.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `>/b` (`>` marks the current entry)
+   - **Errors** is empty
+
 ## Reloading and page loads
 
 The stack is kept in session storage, so that history carries on working across page loads.
@@ -1478,6 +1553,55 @@ As B9, moving several entries at once.
    - **Stack** is `/b  >/c  /d` (`>` marks the current entry)
    - **Errors** is empty
 12. In **Settings**, untick **no session storage**.
+
+### L13: More history than the browser keeps
+
+Browsers keep a limited number of entries, 50 in Chrome, and drop the oldest when there are more. Page Manager has to keep track of where its entries are as they move.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Open the browser's developer tools, and in the **Console** run:
+ 
+    ```js
+    for (let i = 0; i < 55; i++) {
+      fixture.pageManager.navigate('/item/' + i);
+      await new Promise(r => setTimeout(r, 150));
+    }
+    ```
+3. Wait about 1 seconds.
+4. **Check that:**
+   - the address bar shows `/item/54`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `id: "54"`
+   - **Errors** is empty
+5. Hold down the browser's **Back** button and choose the entry **3 places** back.
+6. **Check that:**
+   - the address bar shows `/item/51`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `id: "51"`
+   - **Errors** is empty
+7. Press the browser's **Forward** button.
+8. **Check that:**
+   - the address bar shows `/item/52`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `id: "52"`
+   - **Errors** is empty
+9. In **Commands**, type `/item/5` into the box and click **removeHistory(value)**.
+10. **Check that:**
+   - the address bar shows `/item/52`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - the test app is still there (you haven't left it)
+   - **Errors** is empty
+11. Press the browser's **Back** button.
+12. **Check that:**
+   - the address bar shows `/item/49`
+   - **Visible pages** is only `item`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Params** includes `id: "49"`
+   - **Errors** is empty
 
 ## Redirects and failures
 
@@ -2172,6 +2296,50 @@ As A16-hash. The link takes the load's place, as the page loading was never show
    - **Stack** is `>/b` (`>` marks the current entry)
    - **Errors** is empty
 
+### E17: An error checking whether to interrupt shows the error page
+
+`pageInterrupt` can fail, such as if checking whether someone is signed in does. It's an error like any other. In the test app, `/auth-down`'s check fails.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/auth-down`.
+3. **Check that:**
+   - the address bar shows `/auth-down`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  >/auth-down` (`>` marks the current entry)
+   - **Error** is `Sign-in service unavailable`
+   - **Errors** is empty
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /auth-down` (`>` marks the current entry)
+   - **Errors** is empty
+
+### E18: An error checking whether to interrupt on a page load shows the error page
+
+As E17, when arriving directly. The loading page mustn't be left up.
+
+1. Open a **new tab** (so that it has no history) and go to `/auth-down`.
+2. **Check that:**
+   - the address bar shows `/auth-down`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `>/auth-down` (`>` marks the current entry)
+   - **Error** is `Sign-in service unavailable`
+   - **Errors** is empty
+
+### E19: A page whose hide() fails can still be left
+
+The page being shown is fine, so the navigation carries on. The error is logged to the console. In the test app, `/crash-hide` hides itself, then fails.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/crash-hide`.
+3. In **Links**, click `/b`.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /crash-hide  >/b` (`>` marks the current entry)
+   - **Errors** is empty
+
 ## Unsaved changes
 
 A page's `beforeHide` can return a message, in which case the app asks whether to leave. Here it asks in a red dialog.
@@ -2769,6 +2937,104 @@ The page is going, so there's nobody to answer it. Only the browser's prompt is 
    - the browser showed its own "Leave site?" prompt once
    - **Errors** is empty
 
+### U28: Two quick links from a page with unsaved changes ask once
+
+Whichever is confirmed, the address bar and page should agree, with no second dialog.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. Do the following **quickly**, all within half a second, before the first has finished:
+   - In **Links**, click `/a`.
+   - In **Links**, click `/b`.
+3. **Check that:**
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+4. In the red dialog, click **Leave**.
+5. Wait about 0.5 seconds.
+6. **Check that:**
+   - the **Stack** entry marked `>` is the same as the address bar
+   - there's exactly one page in **Visible pages**, and it's the one named in the address bar
+   - there is no red dialog
+   - **Errors** is empty
+
+### U29: A page whose beforeHide() fails can still be left
+
+The error is logged, and taken to mean there's nothing to ask about, rather than the page never being able to be left. In the test app, `/crash-ask`'s beforeHide() fails.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/crash-ask`.
+3. In **Links**, click `/b`.
+4. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - **Stack** is `/a  /crash-ask  >/b` (`>` marks the current entry)
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. Press the browser's **Back** button.
+7. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /crash-ask  /b` (`>` marks the current entry)
+   - **Errors** is empty
+
+### U30: If asking fails, it stays
+
+The app's dialog can fail. That's taken as an answer to stay, as the safer choice, and the error logged.
+
+1. Open a **new tab** (so that it has no history) and go to `/dirty`.
+2. In **Settings**, tick **asking about unsaved changes fails**.
+3. In **Links**, click `/b`.
+4. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `>/dirty` (`>` marks the current entry)
+   - **Errors** is empty
+
+### U31: If asking fails on Back, it stays, and asks next time
+
+As U30. Back moved the browser, so it moves back again, and is ready to ask again.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/dirty`.
+3. In **Settings**, tick **asking about unsaved changes fails**.
+4. Press the browser's **Back** button.
+5. **Check that:**
+   - the address bar shows `/dirty`
+   - **Visible pages** is only `dirty`, and that's the page you see
+   - **Stack** is `/a  >/dirty` (`>` marks the current entry)
+   - **Errors** is empty
+6. In **Settings**, untick **asking about unsaved changes fails**.
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+9. In the red dialog, click **Leave**.
+10. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - there is no red dialog
+   - **Errors** is empty
+
+### U32: Data passed to a cancelled back() isn't kept for later
+
+It was for the move which was cancelled. In the test app, **back()** passes `{ some: 'from back' }`.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/dirty`.
+4. Click **back()**.
+5. In the red dialog, click **Stay**.
+6. In **Settings**, untick **unsaved changes**.
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `null`
+   - **Errors** is empty
+
 ## Signing in
 
 `pageInterrupt` can show another page instead of the one requested, such as to sign in. Afterwards, navigating to `goal` goes to the page originally requested. In the test app, `/secure` needs you to be signed in, and the sign-in page's button navigates to `goal`, or `/c` if there isn't one.
@@ -2986,6 +3252,30 @@ For comparison with G9.
    - **Visible pages** is only `b`, and that's the page you see
    - the **Stack** entry marked `>` is the same as the address bar
    - **Data (some)** is `null`
+   - **Errors** is empty
+
+### G12: An interrupt which sends a page to itself shows the error page
+
+Such as a misconfigured app requiring signing in to see the sign-in page. Rather than going round forever, it gives up after 10 interrupts. In the test app, `/auth-loop` interrupts to itself.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/auth-loop`.
+3. **Check that:**
+   - the address bar shows `/auth-loop`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `/a  >/auth-loop` (`>` marks the current entry)
+   - **Error** is `Too many interrupts, ending at '/auth-loop'`
+   - **Errors** is empty
+
+### G13: An interrupt which sends a page to itself, on a page load
+
+As G12, when arriving directly.
+
+1. Open a **new tab** (so that it has no history) and go to `/auth-loop`.
+2. **Check that:**
+   - the address bar shows `/auth-loop`
+   - **Visible pages** is only `error`, and that's the page you see
+   - **Stack** is `>/auth-loop` (`>` marks the current entry)
    - **Errors** is empty
 
 ## Removing history
@@ -3563,6 +3853,130 @@ As X13, with the whole wizard after the other site, and a page of the app before
    - **Stack** is `/a  >/b  /done` (`>` marks the current entry)
    - **Errors** is empty
 
+### X15: Replacing with the URL of an entry before another site
+
+As X12. The previous entry is out of reach, so the two aren't collapsed: it's an ordinary replace.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In the same tab, type `https://example.com` in the address bar and press Enter, to visit another site.
+3. In the same tab, type `/b` after `localhost:4571` in the address bar and press Enter, which loads the page afresh.
+4. In **Commands**, type `/a` into the box and click **replace(value)**.
+5. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `/a  >/a` (`>` marks the current entry)
+   - the test app is still there (you haven't left it)
+   - **Errors** is empty
+
+### X16: Removing history twice at once
+
+Each removal is done in turn, so neither is lost.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. Open the browser's developer tools, and in the **Console** run:
+ 
+    ```js
+    fixture.pageManager.removeHistory(entry => entry.data.route.path == '/b');
+    fixture.pageManager.removeHistory(entry => entry.data.route.path == '/c');
+    ```
+6. Wait about 1.5 seconds.
+7. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  >/d` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - **Stack** is `>/a  /d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### X17: Navigating while history is being removed
+
+The navigation waits for the removal, rather than adding an entry part way through it.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. Open the browser's developer tools, and in the **Console** run:
+ 
+    ```js
+    fixture.pageManager.removeHistory(entry => entry.data.route.path == '/b');
+    fixture.pageManager.navigate('/item/1');
+    ```
+6. Wait about 1.5 seconds.
+7. **Check that:**
+   - the address bar shows `/item/1`
+   - **Visible pages** is only `item`, and that's the page you see
+   - **Stack** is `/a  /c  /d  >/item/1` (`>` marks the current entry)
+   - **Errors** is empty
+8. Press the browser's **Back** button.
+9. **Check that:**
+   - the address bar shows `/d`
+   - **Visible pages** is only `d`, and that's the page you see
+   - **Stack** is `/a  /c  >/d  /item/1` (`>` marks the current entry)
+   - **Errors** is empty
+
+### X18: Removing history straight after going back
+
+The removal is relative to where you are once back.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/d`.
+5. Do the following **quickly**, all within half a second, before the first has finished:
+   - Press the browser's **Back** button.
+   - In **Commands**, type `/b` into the box and click **removeHistory(value)**.
+6. Wait about 2 seconds.
+7. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  >/c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### X19: Removing history while asking about unsaved changes
+
+The removal happens, and confirming then goes back as asked, to the entry now before the page.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. In **Links**, click `/dirty`.
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the **Stack** entry marked `>` is the same as the address bar
+   - a red dialog asks "Leave dirty?"
+   - **Errors** is empty
+7. In **Commands**, type `/b` into the box and click **removeHistory(value)**.
+8. In the red dialog, click **Leave**.
+9. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - **Stack** is `/a  >/c  /dirty` (`>` marks the current entry)
+   - there is no red dialog
+   - **Errors** is empty
+
+### B17: Removing history before the first page has been shown
+
+An app might call `removeHistory()` while starting up. There's nothing to remove yet, so nothing should happen.
+
+1. Open a **new tab** and go to `/slow-load`. While it's loading, before the page appears, open the developer tools and in the **Console** run:
+ 
+    ```js
+    fixture.pageManager.removeHistory(() => false)
+    ```
+2. **Check that:**
+   - the address bar shows `/slow-load`
+   - **Visible pages** is only `slow-load`, and that's the page you see
+   - **Stack** is `>/slow-load` (`>` marks the current entry)
+   - **Errors** is empty
+
 ## Doing things in quick succession
 
 Pages can take a while to load and hide, and people don't wait. Whatever happens, you should end up with the right page, and only that one. The `slow` pages take 0.8 seconds to hide or load, to give you time.
@@ -3747,6 +4161,55 @@ Apps record page views from `page-manager.url-changed`, so it should only fire f
    - **url-changed events** are `/slow3`
    - **Errors** is empty
 
+### O3: A link, Back and another link in quick succession
+
+However they overlap, the address bar and page should agree.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/slow1`.
+3. Do the following **quickly**, all within half a second, before the first has finished:
+   - In **Links**, click `/slow-load`.
+   - Press the browser's **Back** button.
+   - In **Links**, click `/c`.
+4. Wait about 2.5 seconds.
+5. **Check that:**
+   - the **Stack** entry marked `>` is the same as the address bar
+   - there's exactly one page in **Visible pages**, and it's the one named in the address bar
+   - **Errors** is empty
+
+### B16: Many navigations in quick succession
+
+Each navigation which starts before the last has finished takes over from it, and after 10 in a row Page Manager assumes a page is redirecting in circles. Navigations started by people, rather than by pages redirecting, shouldn't count.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Open the browser's developer tools, and in the **Console** run:
+ 
+    ```js
+    for (let i = 0; i < 12; i++) {
+      fixture.pageManager.navigate('/slow-load?i=' + i);
+      await new Promise(r => setTimeout(r, 30));
+    }
+    ```
+3. Wait about 3 seconds.
+4. **Check that:**
+   - the address bar shows `/slow-load?i=11`
+   - **Visible pages** is only `slow-load`, and that's the page you see
+   - **Stack** is `/a  >/slow-load?i=11` (`>` marks the current entry)
+   - **Errors** is empty
+
+### O4: Many quick clicks, while pages are showing
+
+As B16, where each click comes while the last page's `show()` is running. A page redirecting from `show()` would start a navigation then too, but these are started by a person, which Page Manager can tell, so don't count. In the test app, `/slow-show` takes 0.8s to show.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/slow-show` 12 times, about 5 times a second.
+3. Wait about 1.5 seconds.
+4. **Check that:**
+   - the address bar shows `/slow-show`
+   - **Visible pages** is only `slow-show`, and that's the page you see
+   - **Stack** is `/a  >/slow-show` (`>` marks the current entry)
+   - **Errors** is empty
+
 ## Caching
 
 Pages are kept once made. By default there's one for each path, or with `cacheMarkupBy: 'route'` one for each route. Markup is only loaded once for each route.
@@ -3834,8 +4297,6 @@ The page is hidden and shown again with new parameters, but not booted again.
 
 ### B7: Navigating after purgeCache()
 
-**Known to fail.**
-
 `purgeCache()` discards pages, such as on signing out. The app should still work.
 
 1. Open a **new tab** (so that it has no history) and go to `/a`.
@@ -3848,11 +4309,7 @@ The page is hidden and shown again with new parameters, but not booted again.
    - **Stack** is `/a  /b  >/c` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Nothing is visible, as the loading page has been discarded too, so can't be shown.
-
 ### B7-back: Going back after purgeCache()
-
-**Known to fail.**
 
 The page has to be made again.
 
@@ -3866,11 +4323,7 @@ The page has to be made again.
    - **Stack** is `>/a  /b` (`>` marks the current entry)
    - **Errors** is empty
 
-**What happened instead:** Nothing is visible, as in B7.
-
 ### B7-current: The current page stays after purgeCache()
-
-**Known to fail.**
 
 It's in use, so discarding it leaves nothing to look at.
 
@@ -3883,7 +4336,64 @@ It's in use, so discarding it leaves nothing to look at.
    - the **Stack** entry marked `>` is the same as the address bar
    - **Errors** is empty
 
-**What happened instead:** Nothing is visible.
+### C5: purgeCache() destroys the pages not in use
+
+Each page discarded has its `destroy()` called, and its markup removed. The page showing isn't discarded.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. In **Links**, click `/c`.
+4. Click **Clear log**.
+5. Click **purgeCache()**.
+6. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Log** is, in any order, `destroy a`, `destroy b`
+   - **Pages in DOM** has `"a": 0` (or doesn't mention it)
+   - **Pages in DOM** has `"b": 0` (or doesn't mention it)
+   - **Pages in DOM** has `"c": 1`
+   - **Errors** is empty
+
+### C6: A page discarded by purgeCache() is made again
+
+It's booted afresh, as if it hadn't been visited.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. In **Links**, click `/b`.
+3. Click **purgeCache()**.
+4. Click **Clear log**.
+5. In **Links**, click `/a`.
+6. **Check that:**
+   - the address bar shows `/a`
+   - **Visible pages** is only `a`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Log** is, in any order, `hide b`, `boot a`, `show a (push)`
+   - **Pages in DOM** has `"a": 1`
+   - **Errors** is empty
+
+### C7: purgeCache() part way through a navigation
+
+The page being hidden and the page being shown are in use, so are kept, and the navigation finishes as normal.
+
+1. Open a **new tab** (so that it has no history) and go to `/slow1`.
+2. Do the following **quickly**, all within half a second, before the first has finished:
+   - In **Links**, click `/slow2`.
+   - Click **purgeCache()**.
+3. Wait about 1.5 seconds.
+4. **Check that:**
+   - the address bar shows `/slow2`
+   - **Visible pages** is only `slow2`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Pages in DOM** has `"slow2": 1`
+   - **Errors** is empty
+5. Press the browser's **Back** button.
+6. **Check that:**
+   - the address bar shows `/slow1`
+   - **Visible pages** is only `slow1`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Pages in DOM** has `"slow1": 1`
+   - **Errors** is empty
 
 ## Parameters
 
@@ -4561,4 +5071,30 @@ As NS7. Entries from before the reload are kept.
    - the address bar shows `/b`
    - **Visible pages** is only `b`, and that's the page you see
    - **Stack** is `>/b  /c  /d` (`>` marks the current entry)
+   - **Errors** is empty
+
+### NS10: Session storage being full
+
+Storing the stack fails, which leaves Page Manager as if without session storage after a reload, but still working.
+
+1. Open a **new tab** (so that it has no history) and go to `/a`.
+2. Open the browser's developer tools, and in the **Console** run:
+ 
+    ```js
+    for (let i = 0; i < 1000; i++) sessionStorage.setItem('fill' + i, 'x'.repeat(10000));
+    ```
+3. In **Links**, click `/b`.
+4. In **Commands**, type `/c` into the box and click **navigate(value, { some: 'data' })**.
+5. Press the browser's **Reload** button (F5).
+6. **Check that:**
+   - the address bar shows `/c`
+   - **Visible pages** is only `c`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
+   - **Data (some)** is `data`
+   - **Errors** is empty
+7. Press the browser's **Back** button.
+8. **Check that:**
+   - the address bar shows `/b`
+   - **Visible pages** is only `b`, and that's the page you see
+   - the **Stack** entry marked `>` is the same as the address bar
    - **Errors** is empty

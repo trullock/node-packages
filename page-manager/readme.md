@@ -271,7 +271,7 @@ Any method may return a promise. Page Manager waits for it before carrying on.
 | `boot(opts)` | Once, after the constructor, with the data for the URL the page was first needed for. Pages are cached, so this isn't called for later visits |
 | `show(opts)` | Each time the page is shown, with the data for the URL it's being shown for. The page must make itself visible |
 | `update(opts)` | Instead of `hide` and `show`, when going to another URL for the same page while it's showing. See [Caching](#caching) for when that is |
-| `hide(event)` | Each time the page is hidden, with the event for the navigation away. The page must make itself invisible |
+| `hide(event)` | Each time the page is hidden, with the event for the navigation away. The page must make itself invisible. If it fails, the error is logged and the navigation carries on |
 | `beforeHide()` | Before leaving the page. See [Unsaved changes](#unsaved-changes) |
 | `destroy()` | By `purgeCache()` |
 | `title` | After each `show` and `update`, to set the tab's title. If it's `null` or `undefined`, the title is left as it is |
@@ -379,8 +379,9 @@ example shows a typical click handler.
 | `back(data)` | Changes | Moves back an entry | As the Back button |
 
 `url` is a path, with any query string and hash, such as `/things/1?tab=history`. For `navigate()` and `replace()`, it can
-also be just a hash, such as `#notes`, which is short for the current URL with that hash in place of any it has. `data` is
-optional, and given to the page along with its parameters.
+also be just a hash, such as `#notes`, which is short for the current URL with that hash in place of any it has, or just a
+query string, such as `?page=2`, which is short for the current path with that query string. `data` is optional, and given to
+the page along with its parameters.
 
 Each returns once it's started, rather than when the page is showing, except `replace()`, `show()` and `refresh()`, which return
 a promise of the page shown, or of `null` if another navigation took over first.
@@ -499,6 +500,11 @@ moves on again if confirmed. Pressing Back or Forward again while it asks moves 
 To skip asking, such as having just saved, pass `false` as the last argument: `navigate(url, data, false)`,
 `replace(url, data, false)`, `show(url, data, false)`, `refresh(false)` or `back(data, false)`.
 
+If the page's `beforeHide()` fails, the error is logged to the console and it's taken to have nothing to ask about, so that
+the page can still be left. If the `beforeHide` option fails, the error is logged and it's taken as an answer to stay.
+
+If `back(data)` is cancelled, its data is discarded, rather than kept for a later Back.
+
 ### Leaving the app
 
 When leaving the app altogether, by closing the tab, reloading, typing an address or going to another site, the browser asks
@@ -538,6 +544,10 @@ It's given the route result, which has:
 
 It returns `{ url }` to show that page instead, or nothing to carry on. It may return a promise.
 
+If it fails, such as when checking whether someone is signed in does, the error page is shown, as for any
+[error](#the-error-page). If interrupts keep sending a page to another page which is interrupted too, such as a sign-in page
+which itself needs signing in, the error page is shown after 10.
+
 The interrupting page is shown with the same action as the original navigation. After a `navigate()`, its URL is in the address
 bar. After a page load, the requested URL stays in the address bar.
 
@@ -575,7 +585,13 @@ other page while leaving the redirecting page's URL in the address bar.
 This works however the page was reached: by `navigate()`, `replace()`, `show()`, `refresh()`, back, forward or a page load.
 
 The page must return after redirecting, as code after `replace()` still runs. If pages keep redirecting, such as a page
-redirecting to itself, the error page is shown after 10 navigations in a row have each taken over from the last.
+redirecting to itself, the error page is shown after 10 redirects in a row, each taking over from the last.
+
+Only navigations started by the page count, from its `boot()`, `show()` or `update()`, so people clicking quickly never see
+it. A navigation counts as started by a person when it's Back or Forward, the address bar, an answer to whether to leave a page
+with [unsaved changes](#unsaved-changes), or is started while the browser is handling something they did, such as from a click
+handler. So call `navigate()` straight from the handler, before any `await`, as a navigation started after one is taken to be
+the page's. A page which redirects later, such as from a timer, isn't counted, so its loops aren't caught.
 
 ## Errors
 
@@ -666,7 +682,8 @@ entry has:
 The options object can also have `checkBeforeHide`, which is otherwise the third argument.
 
 To remove entries while staying on the current page, call `removeHistory(predicate)`. The current entry is never removed, and
-entries after it are kept. It returns a promise, resolved when it's done.
+entries after it are kept. It returns a promise, resolved when it's done. Before the first page has been shown, there's nothing
+to remove, so it does nothing.
 
 ### How it works
 
@@ -704,9 +721,9 @@ Paths are compared exactly, so case and trailing slashes count.
 
 A page's markup is loaded once for each route, then cloned for each page made from it.
 
-`purgeCache()` discards pages, calling their `destroy()` method, such as to reset the app on signing out. Pages whose class has a
-static `existingDomSelector` property have their markup left in the document. It should keep the loading page and current page,
-but at present discards them too, leaving nothing visible (B7).
+`purgeCache()` discards pages, such as to reset the app on signing out. Each page discarded has its `destroy()` method called,
+if it has one, and its markup removed from the document, and is made afresh if it's needed again. The pages in use are kept:
+the loading page, the page showing, and any part way through being shown or hidden.
 
 ## Events
 
@@ -909,8 +926,14 @@ These need no changes, but an app might rely on how things used to work:
   links in quick succession leaves one history entry, for the second.
 - **Redirects leave no trace.** A page which redirects isn't left in history, so going back from the page redirected to doesn't
   return to it.
-- **Redirect loops** show the error page after 10 navigations in a row have taken over from each other. That count includes
-  navigations started by people clicking quickly.
+- **Redirect loops** show the error page after 10 redirects in a row from pages' `boot()`, `show()` or `update()`. Navigations
+  started by people, such as clicking quickly while pages load, don't count, as long as the app navigates straight from its
+  click handler, before any `await`.
+- **`purgeCache()` keeps the pages in use, and removes the rest.** The loading page and the page showing are no longer
+  discarded. Pages whose class has a static `existingDomSelector` property no longer have their markup left in the document,
+  as that's no longer supported.
+- **A page whose `hide()` or `beforeHide()` fails can be left.** The error is logged. Previously a failing `hide()` showed the
+  error page, and a failing `beforeHide()` stopped the page being left at all.
 - **`replace()`, `show()` and `refresh()` return a promise** of the page shown, or of `null` if another navigation took over.
 - **Hash changes made by the browser update the page.** Setting `location.hash`, or a `#fragment` link the app doesn't
   intercept, adds an entry and updates the page with the `push` action, firing `page-manager.url-changed`. Previously it showed
@@ -985,6 +1008,15 @@ Changes before 1.0 weren't recorded. From the 0.14 source, as well as everything
 - Data which can't be stored as JSON no longer stops history being stored, which made a reload forget every other entry (A17).
   Such data is now refused when passed, and anything a page adds to its data which can't be stored is left out
 - Data no longer comes back changed after a page load, as only JSON is accepted (B12)
+- `purgeCache()` no longer discards the loading page and the page showing, leaving nothing visible (B7)
+- An error in `pageInterrupt` shows the error page, rather than doing nothing, or leaving the loading page up on a page load
+- An interrupt which sends a page to itself shows the error page, rather than hanging the browser
+- If the `beforeHide` option fails on Back, Page Manager no longer stops asking, and Back working, on that page
+- Removing history twice at once, or navigating while history is being removed, no longer loses one of them
+- Replacing with the URL of an entry from before another site's no longer rewrites history across it
+- Clicking 11 links in quick succession, while pages are loading, no longer shows the error page, "Too many redirects" (B16)
+- `removeHistory()` before the first page has been shown does nothing, rather than failing (B17)
+- `navigate('?page=2')` goes to the current path with that query string, rather than the root page
 - `page-manager.url-changed` no longer fires for pages which redirect, or for each entry `removeHistory()` rewrites (A18)
 - `getPath()` encodes the hash, so the entry's URL matches the address bar (B13)
 - Without session storage, Back and Forward after a reload show the right pages, rather than changing the URL but not the page

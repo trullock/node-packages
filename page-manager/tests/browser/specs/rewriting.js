@@ -353,3 +353,86 @@ scenario({
 		s.expect({ url: '/b', page: 'b', stack: ['/a', '>/b', '/done'] })
 	]
 });
+
+scenario({
+	id: 'X15', title: 'Replacing with the URL of an entry before another site',
+	why: 'As X12. The previous entry is out of reach, so the two aren\'t collapsed: it\'s an ordinary replace.',
+	steps: [
+		s.open('/a'),
+		s.visitOtherSite(),
+		s.typeUrl('/b'),
+		s.replace('/a'),
+		s.expect({ url: '/a', page: 'a', running: true, stack: ['/a', '>/a'] })
+	]
+});
+
+scenario({
+	id: 'X16', title: 'Removing history twice at once',
+	why: 'Each removal is done in turn, so neither is lost.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/d'),
+		s.inConsole(`fixture.pageManager.removeHistory(entry => entry.data.route.path == '/b');\nfixture.pageManager.removeHistory(entry => entry.data.route.path == '/c');`,
+			() => { fixture.pageManager.removeHistory(entry => entry.data.route.path == '/b'); fixture.pageManager.removeHistory(entry => entry.data.route.path == '/c'); }),
+		s.pause(1500),
+		s.expect({ url: '/d', page: 'd', stack: ['/a', '>/d'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/d'] })
+	]
+});
+
+scenario({
+	id: 'X17', title: 'Navigating while history is being removed',
+	why: 'The navigation waits for the removal, rather than adding an entry part way through it.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/d'),
+		s.inConsole(`fixture.pageManager.removeHistory(entry => entry.data.route.path == '/b');\nfixture.pageManager.navigate('/item/1');`,
+			() => { fixture.pageManager.removeHistory(entry => entry.data.route.path == '/b'); fixture.pageManager.navigate('/item/1'); }),
+		s.pause(1500),
+		s.expect({ url: '/item/1', page: 'item', stack: ['/a', '/c', '/d', '>/item/1'] }),
+		s.back(),
+		s.expect({ url: '/d', page: 'd', stack: ['/a', '/c', '>/d', '/item/1'] })
+	]
+});
+
+scenario({
+	id: 'X18', title: 'Removing history straight after going back',
+	why: 'The removal is relative to where you are once back.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/d'),
+		s.quickly(s.back(), s.removeHistory('/b')),
+		s.pause(2000),
+		s.expect({ url: '/c', page: 'c', stack: ['/a', '>/c', '/d'] })
+	]
+});
+
+scenario({
+	id: 'X19', title: 'Removing history while asking about unsaved changes',
+	why: 'The removal happens, and confirming then goes back as asked, to the entry now before the page.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'), s.link('/dirty'),
+		s.back(),
+		s.expect({ dialog: 'Leave dirty?' }),
+		s.removeHistory('/b'),
+		s.answer('Leave'),
+		s.expect({ url: '/c', page: 'c', dialog: null, stack: ['/a', '>/c', '/dirty'] })
+	]
+});
+
+scenario({
+	id: 'B17', title: 'Removing history before the first page has been shown',
+	why: 'An app might call \`removeHistory()\` while starting up. There\'s nothing to remove yet, so nothing should happen.',
+	steps: [
+		{
+			manual: ['Open a **new tab** and go to `/slow-load`. While it\'s loading, before the page appears, open the developer tools and in the **Console** run:', '', '   ```js', '   fixture.pageManager.removeHistory(() => false)', '   ```'],
+			run: async t => {
+				await t.page.goto(t.base + '/slow-load', { waitUntil: 'commit' });
+				await t.page.waitForFunction(() => window.fixture);
+				let result = await t.page.evaluate(() => fixture.pageManager.removeHistory(() => false).then(() => 'done', e => e.message));
+				if (result != 'done')
+					t.errors.push(result);
+			},
+			settle: true
+		},
+		s.expect({ url: '/slow-load', page: 'slow-load', stack: ['>/slow-load'] })
+	]
+});

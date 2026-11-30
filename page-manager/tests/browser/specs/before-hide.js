@@ -379,3 +379,69 @@ scenario({
 		s.expect({ prompts: 1, page: 'dirty', dialog: null })
 	]
 });
+
+scenario({
+	id: 'U28', title: 'Two quick links from a page with unsaved changes ask once',
+	why: 'Whichever is confirmed, the address bar and page should agree, with no second dialog.',
+	steps: [
+		s.open('/dirty'),
+		s.quickly(s.link('/a'), s.link('/b')),
+		s.expect({ dialog: 'Leave dirty?' }),
+		s.answer('Leave'),
+		s.pause(500),
+		s.expect({ consistent: true, dialog: null })
+	]
+});
+
+scenario({
+	id: 'U29', title: 'A page whose beforeHide() fails can still be left',
+	why: 'The error is logged, and taken to mean there\'s nothing to ask about, rather than the page never being able to be left. In the test app, \`/crash-ask\`\'s beforeHide() fails.',
+	steps: [
+		s.open('/a'),
+		s.link('/crash-ask'),
+		s.link('/b'),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '/crash-ask', '>/b'] }),
+		s.back(), s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/crash-ask', '/b'] })
+	]
+});
+
+scenario({
+	id: 'U30', title: 'If asking fails, it stays',
+	why: 'The app\'s dialog can fail. That\'s taken as an answer to stay, as the safer choice, and the error logged.',
+	steps: [
+		s.open('/dirty'),
+		s.setting('askFails', true),
+		s.link('/b'),
+		s.expect({ url: '/dirty', page: 'dirty', stack: ['>/dirty'] })
+	]
+});
+
+scenario({
+	id: 'U31', title: 'If asking fails on Back, it stays, and asks next time',
+	why: 'As U30. Back moved the browser, so it moves back again, and is ready to ask again.',
+	steps: [
+		s.open('/a'), s.link('/dirty'),
+		s.setting('askFails', true),
+		s.back(),
+		s.expect({ url: '/dirty', page: 'dirty', stack: ['/a', '>/dirty'] }),
+		s.setting('askFails', false),
+		s.back(),
+		s.expect({ dialog: 'Leave dirty?' }),
+		s.answer('Leave'),
+		s.expect({ url: '/a', page: 'a', dialog: null })
+	]
+});
+
+scenario({
+	id: 'U32', title: 'Data passed to a cancelled back() isn\'t kept for later',
+	why: 'It was for the move which was cancelled. In the test app, **back()** passes \`{ some: \'from back\' }\`.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/dirty'),
+		s.pmBack(),
+		s.answer('Stay'),
+		s.setting('unsaved', false),
+		s.back(),
+		s.expect({ url: '/b', page: 'b', some: null })
+	]
+});

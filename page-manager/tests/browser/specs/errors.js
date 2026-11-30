@@ -476,3 +476,35 @@ scenario({
 		s.expect({ url: '/b', page: 'b', stack: ['>/b'] })
 	]
 });
+
+scenario({
+	id: 'E17', title: 'An error checking whether to interrupt shows the error page',
+	why: '\`pageInterrupt\` can fail, such as if checking whether someone is signed in does. It\'s an error like any other. In the test app, \`/auth-down\`\'s check fails.',
+	steps: [
+		s.open('/a'),
+		s.link('/auth-down'),
+		s.expect({ url: '/auth-down', page: 'error', error: 'Sign-in service unavailable', stack: ['/a', '>/auth-down'] }),
+		s.back(),
+		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/auth-down'] })
+	]
+});
+
+scenario({
+	id: 'E18', title: 'An error checking whether to interrupt on a page load shows the error page',
+	why: 'As E17, when arriving directly. The loading page mustn\'t be left up.',
+	steps: [
+		s.open('/auth-down'),
+		s.expect({ url: '/auth-down', page: 'error', error: 'Sign-in service unavailable', stack: ['>/auth-down'] })
+	]
+});
+
+scenario({
+	id: 'E19', title: 'A page whose hide() fails can still be left',
+	why: 'The page being shown is fine, so the navigation carries on. The error is logged to the console. In the test app, \`/crash-hide\` hides itself, then fails.',
+	steps: [
+		s.open('/a'),
+		s.link('/crash-hide'),
+		s.link('/b'),
+		s.expect({ url: '/b', page: 'b', stack: ['/a', '/crash-hide', '>/b'] })
+	]
+});

@@ -150,3 +150,22 @@ scenario({
 		s.expect({ url: '/b', page: 'b', some: null })
 	]
 });
+
+scenario({
+	id: 'G12', title: 'An interrupt which sends a page to itself shows the error page',
+	why: 'Such as a misconfigured app requiring signing in to see the sign-in page. Rather than going round forever, it gives up after 10 interrupts. In the test app, \`/auth-loop\` interrupts to itself.',
+	steps: [
+		s.open('/a'),
+		s.link('/auth-loop'),
+		s.expect({ url: '/auth-loop', page: 'error', error: "Too many interrupts, ending at '/auth-loop'", stack: ['/a', '>/auth-loop'] })
+	]
+});
+
+scenario({
+	id: 'G13', title: 'An interrupt which sends a page to itself, on a page load',
+	why: 'As G12, when arriving directly.',
+	steps: [
+		s.open('/auth-loop'),
+		s.expect({ url: '/auth-loop', page: 'error', stack: ['>/auth-loop'] })
+	]
+});

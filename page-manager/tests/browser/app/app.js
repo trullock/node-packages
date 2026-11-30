@@ -93,6 +93,8 @@ function add(name, routes, behaviour = {})
 
 		async hide() {
 			record('hide', name);
+			if (behaviour.hide)
+				behaviour.hide();
 			if (behaviour.slowHide)
 				await wait(behaviour.slowHide);
 			this.$page.style.display = 'none';
@@ -103,6 +105,8 @@ function add(name, routes, behaviour = {})
 
 	if (behaviour.dirty)
 		FixturePage.prototype.beforeHide = () => settings.get('unsaved') ? `Leave ${name}?` : null;
+	if (behaviour.beforeHide)
+		FixturePage.prototype.beforeHide = behaviour.beforeHide;
 
 	pageManager.registerPage({
 		...(typeof routes == 'string' ? { name, route: routes } : { namedRoutes: routes }),
@@ -148,6 +152,13 @@ add('forbidden', '/forbidden');
 // the default errorPageName
 add('error', '/error', showError('error'));
 add('secure', '/secure', { options: { extra: { auth: true } } });
+// its interrupt check fails, as checking whether someone is signed in might
+add('auth-down', '/auth-down', { options: { extra: { authDown: true } } });
+// its interrupt sends it to itself, as a misconfigured app's might
+add('auth-loop', '/auth-loop', { options: { extra: { authLoop: true } } });
+// it hides, then fails, as a page tidying up might
+add('crash-hide', '/crash-hide', { hide() { document.querySelector('[data-page=crash-hide]').style.display = 'none'; throw new Error('crash in hide'); } });
+add('crash-ask', '/crash-ask', { beforeHide() { throw new Error('crash in beforeHide'); } });
 add('sign-in', '/sign-in', { html: '<button data-do="signIn">Sign in</button>' });
 add('fail-replace', '/fail-replace', redirect('replace', '/'));
 add('fail-replace-a', '/fail-replace-a', redirect('replace', '/a'));
@@ -186,7 +197,7 @@ addPlain('untitled', '/untitled');
 // --- panel ---
 
 const links = ['/', '/a', '/b', '/c', '/d', '/item/1', '/item/2', '/item/AbC', '/item/aBc', '/shared/1', '/shared/2', '/multi/one', '/multi/two/2', '/lazy',
-	'/filters', '/plain', '/untitled', '/wizard/1', '/wizard/2', '/wizard/3', '/slow1', '/slow2', '/slow3', '/slow-load', '/slow-show', '/dirty', '/dirty2', '/secure', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/redirect-boot', '/missing', '/missing-boot', '/denied', '/crash', '/crash-boot', '/crash-update', '/fail-to-crash', '/loop', '/nowhere', '/a/'];
+	'/filters', '/plain', '/untitled', '/wizard/1', '/wizard/2', '/wizard/3', '/slow1', '/slow2', '/slow3', '/slow-load', '/slow-show', '/dirty', '/dirty2', '/secure', '/auth-down', '/auth-loop', '/crash-hide', '/crash-ask', '/sign-in', '/fail-replace', '/fail-replace-a', '/fail-push', '/fail-show', '/redirect-boot', '/missing', '/missing-boot', '/denied', '/crash', '/crash-boot', '/crash-update', '/fail-to-crash', '/loop', '/nowhere', '/a/'];
 $('#links').innerHTML = links.map(url => `<a href="${url}">${url}</a>`).join(' ');
 
 document.addEventListener('click', e => {
@@ -223,8 +234,8 @@ const commands = {
 	finishWizard: () => pageManager.navigate('/done', null, { removeHistory: entry => entry.data.route.path.startsWith('/wizard/') }),
 	removeAll: () => { let { frames } = readStack(); let last = frames.findIndex(f => f.current); return pageManager.removeHistory((f, i) => i != last); },
 	refresh: () => pageManager.refresh(),
-	back: () => pageManager.back({ fromBack: 'yes' }),
-	backNoCheck: () => pageManager.back({ fromBack: 'yes' }, false),
+	back: () => pageManager.back({ some: 'from back' }),
+	backNoCheck: () => pageManager.back({ some: 'from back' }, false),
 	purge: () => pageManager.purgeCache(),
 	nativeLink: () => { let $a = document.createElement('a'); $a.href = '#section'; $a.addEventListener('click', e => e.stopPropagation()); document.body.append($a); $a.click(); $a.remove(); },
 	clear: () => { log.length = 0; events.length = 0; errors.length = 0; refused.length = 0; },
@@ -336,8 +347,14 @@ await pageManager.init({
 	prepareMarkup: () => { counts.prepareMarkup++; },
 	// to try it without an error page. Otherwise it's the default, "error"
 	...(settings.get('noErrorPage') ? { errorPageName: 'no-such-page' } : {}),
-	pageInterrupt: async route => route.data.extra.auth && !settings.get('signedIn') ? { url: pageManager.getPath('sign-in') } : null,
-	beforeHide: message => new Promise(resolve => {
+	pageInterrupt: async route => {
+		if (route.data.extra.authDown)
+			throw new Error('Sign-in service unavailable');
+		if (route.data.extra.authLoop)
+			return { url: '/auth-loop' };
+		return route.data.extra.auth && !settings.get('signedIn') ? { url: pageManager.getPath('sign-in') } : null;
+	},
+	beforeHide: message => settings.get('askFails') ? Promise.reject(new Error('Dialog failed')) : new Promise(resolve => {
 		answer = resolve;
 		$('#dialog p').textContent = message;
 		$('#dialog').style.display = 'block';

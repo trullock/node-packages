@@ -276,3 +276,23 @@ scenario({
 		s.setting('noStorage', false)
 	]
 });
+
+scenario({
+	id: 'L13', title: 'More history than the browser keeps',
+	why: 'Browsers keep a limited number of entries, 50 in Chrome, and drop the oldest when there are more. Page Manager has to keep track of where its entries are as they move.',
+	steps: [
+		s.open('/a'),
+		s.inConsole(`for (let i = 0; i < 55; i++) {\n  fixture.pageManager.navigate('/item/' + i);\n  await new Promise(r => setTimeout(r, 150));\n}`,
+			async () => { for (let i = 0; i < 55; i++) { fixture.pageManager.navigate('/item/' + i); await new Promise(r => setTimeout(r, 150)); } }),
+		s.pause(1000),
+		s.expect({ url: '/item/54', page: 'item', params: { id: '54' } }),
+		s.jump(-3),
+		s.expect({ url: '/item/51', page: 'item', params: { id: '51' } }),
+		s.forward(),
+		s.expect({ url: '/item/52', page: 'item', params: { id: '52' } }),
+		s.removeHistory('/item/5'),
+		s.expect({ url: '/item/52', page: 'item', running: true }),
+		s.back(),
+		s.expect({ url: '/item/49', page: 'item', params: { id: '49' } })
+	]
+});

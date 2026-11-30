@@ -132,3 +132,18 @@ scenario({
 		s.expect({ url: '/b', page: 'b', stack: ['>/b', '/c', '/d'] })
 	]
 });
+
+scenario({
+	id: 'NS10', title: 'Session storage being full',
+	why: 'Storing the stack fails, which leaves Page Manager as if without session storage after a reload, but still working.',
+	steps: [
+		s.open('/a'),
+		s.inConsole(`for (let i = 0; i < 1000; i++) sessionStorage.setItem('fill' + i, 'x'.repeat(10000));`,
+			() => { try { for (let i = 0; i < 1000; i++) sessionStorage.setItem('fill' + i, 'x'.repeat(10000)); } catch (e) { } }),
+		s.link('/b'), s.navigateWithData('/c'),
+		s.reload(),
+		s.expect({ url: '/c', page: 'c', some: 'data' }),
+		s.back(),
+		s.expect({ url: '/b', page: 'b' })
+	]
+});

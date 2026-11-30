@@ -125,3 +125,43 @@ scenario({
 		s.expect({ url: '/slow3', page: 'slow3', events: ['/slow3'] })
 	]
 });
+
+scenario({
+	id: 'O3', title: 'A link, Back and another link in quick succession',
+	why: 'However they overlap, the address bar and page should agree.',
+	steps: [
+		s.open('/a'), s.link('/slow1'),
+		s.quickly(s.link('/slow-load'), s.back(), s.link('/c')),
+		s.pause(2500),
+		s.expect({ consistent: true })
+	]
+});
+
+scenario({
+	id: 'B16', title: 'Many navigations in quick succession',
+	why: 'Each navigation which starts before the last has finished takes over from it, and after 10 in a row Page Manager assumes a page is redirecting in circles. Navigations started by people, rather than by pages redirecting, shouldn\'t count.',
+	steps: [
+		s.open('/a'),
+		s.inConsole(`for (let i = 0; i < 12; i++) {\n  fixture.pageManager.navigate('/slow-load?i=' + i);\n  await new Promise(r => setTimeout(r, 30));\n}`,
+			async () => { for (let i = 0; i < 12; i++) { fixture.pageManager.navigate('/slow-load?i=' + i); await new Promise(r => setTimeout(r, 30)); } }),
+		s.pause(3000),
+		s.expect({ url: '/slow-load?i=11', page: 'slow-load', stack: ['/a', '>/slow-load?i=11'] })
+	]
+});
+
+scenario({
+	id: 'O4', title: 'Many quick clicks, while pages are showing',
+	why: 'As B16, where each click comes while the last page\'s \`show()\` is running. A page redirecting from \`show()\` would start a navigation then too, but these are started by a person, which Page Manager can tell, so don\'t count. In the test app, \`/slow-show\` takes 0.8s to show.',
+	steps: [
+		s.open('/a'),
+		s.step('In **Links**, click `/slow-show` 12 times, about 5 times a second.', async t => {
+			for (let i = 0; i < 12; i++)
+			{
+				await t.page.click('#links a[href="/slow-show"]');
+				await t.page.waitForTimeout(200);
+			}
+		}),
+		s.pause(1500),
+		s.expect({ url: '/slow-show', page: 'slow-show', stack: ['/a', '>/slow-show'] })
+	]
+});

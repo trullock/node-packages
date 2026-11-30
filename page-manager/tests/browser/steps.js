@@ -5,7 +5,7 @@
 
 import assert from 'node:assert';
 
-const step = (manual, run, settle = true) => ({ manual, run, settle });
+export const step = (manual, run, settle = true) => ({ manual, run, settle });
 const clickButton = async (t, command) => t.page.click(`#panel [data-do="${command}"], #pages [data-do="${command}"]`);
 
 const withValue = (command, label) => value => step(
@@ -75,7 +75,7 @@ export const clearLog = button('clear', 'Clear log');
 export const pollute = button('pollute', 'page adds data which refers to itself');
 
 export const setting = (name, on) => step(
-	`In **Settings**, ${on ? 'tick' : 'untick'} **${{ signedIn: 'signed in', unsaved: 'unsaved changes', noCache: 'prevent back/forward cache', noErrorPage: 'no error page', noStorage: 'no session storage' }[name]}**.`,
+	`In **Settings**, ${on ? 'tick' : 'untick'} **${{ signedIn: 'signed in', unsaved: 'unsaved changes', noCache: 'prevent back/forward cache', noErrorPage: 'no error page', noStorage: 'no session storage', askFails: 'asking about unsaved changes fails' }[name]}**.`,
 	t => t.page.setChecked(`[data-setting=${name}]`, on));
 
 export const answer = choice => step(
@@ -92,6 +92,11 @@ export const quickly = (...steps) => step(
 			await t.page.waitForTimeout(60);
 		}
 	});
+
+// runs a page manager function by hand, for things the panel has no button for
+export const inConsole = (code, run) => step(
+	['Open the browser\'s developer tools, and in the **Console** run:', '', '   ```js', ...code.split('\n').map(l => '   ' + l), '   ```'],
+	t => t.page.evaluate(run), false);
 
 export const pause = ms => step(`Wait about ${ms / 1000} seconds.`, t => t.page.waitForTimeout(ms));
 

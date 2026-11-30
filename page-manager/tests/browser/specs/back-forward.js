@@ -55,3 +55,13 @@ scenario({
 		s.expect({ url: '/a', page: 'a', stack: ['>/a', '/b'], calls: ['hide b', 'show a (back)'] })
 	]
 });
+
+scenario({
+	id: 'H5', title: 'Data passed to back() reaches the page',
+	why: 'Such as to tell the page returned to what happened. In the test app, **back()** passes \`{ some: \'from back\' }\`.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.pmBack(),
+		s.expect({ url: '/a', page: 'a', some: 'from back' })
+	]
+});

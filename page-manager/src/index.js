@@ -155,7 +155,8 @@ function hideLoading() {
 	return Promise.resolve(page.hide());
 }
 
-async function loadPage(routeResult, data)
+// navigation is the one the page is being made for, if any, which is running the page's code during its boot()
+async function loadPage(routeResult, data, navigation)
 {
 	if(!pageTemplateCache[routeResult.pattern])
 		pageTemplateCache[routeResult.pattern] = await routeResult.data.loadMarkup(routeResult);
@@ -168,7 +169,7 @@ async function loadPage(routeResult, data)
 	routeResult.data.pageClass = await Promise.resolve(routeResult.data.loadPageClass());
 	let page = new (routeResult.data.pageClass)($html);
 	
-	await Promise.resolve(page.boot(data));
+	await inPageCode(navigation, () => page.boot(data));
 	
 	pageCache[cacheKey(routeResult)] = {
 		$html,
@@ -184,7 +185,7 @@ function cacheKey(routeResult)
 }
 
 // the page for a route, or a promise of it if it has to be made
-function getPage(routeResult, data)
+function getPage(routeResult, data, navigation)
 {
 	let cached = pageCache[routeResult.path] || pageCache[routeResult.pattern];
 	if (cached)
@@ -192,7 +193,7 @@ function getPage(routeResult, data)
 
 	let key = cacheKey(routeResult);
 	if (!loadingPages[key])
-		loadingPages[key] = loadPage(routeResult, data).finally(() => delete loadingPages[key]);
+		loadingPages[key] = loadPage(routeResult, data, navigation).finally(() => delete loadingPages[key]);
 	return loadingPages[key];
 }
 
@@ -222,7 +223,9 @@ function beginTransition(url, event)
 	if (previous && !previous.done)
 	{
 		previous.superseded = true;
-		takeovers = previous.takeovers + 1;
+		// Only a navigation started by code, while the last was running its page's boot(), show() or update(), can be that page
+		// redirecting. Navigations started by people, such as by clicking quickly during slow page loads, start the count again
+		takeovers = !event.byPerson && previous.inPageCode ? previous.takeovers + 1 : 0;
 
 		// show() doesn't change history, but the page load's entry still needs recording, with the page shown as its page
 		if (event.action == 'show' && previous.event.action == 'load')
@@ -248,24 +251,67 @@ function beginTransition(url, event)
 }
 
 // stops a navigation which another has taken over from
-function check(t)
+function check(navigation)
 {
-	if (t.superseded)
+	if (navigation.superseded)
 		throw new Superseded();
+}
+
+// Whether a navigation was started by a person: by Back or Forward, by a change to the address bar, by answering whether to
+// leave a page, or from an app's handler for something they did, such as a click, which is when window.event is set. Pages
+// redirect from boot() or show(), where it isn't set after awaiting. Before awaiting, they can be running within the click
+// handler which started their navigation, so a navigation started then is the page's (see inPageCode)
+let answeredByPerson = false;
+let inPageCodeNow = 0;
+function startedByPerson(event)
+{
+	if (inPageCodeNow)
+		return false;
+	return event.action == 'back' || event.action == 'fwd' || !!event.browser || answeredByPerson || window.event?.isTrusted === true;
 }
 
 // navigates, as a new transition
 function go(url, data, event)
 {
-	let t = beginTransition(url, event);
-	return showPage(url, data, t.event, t);
+	// A navigation can't start while history is being rewritten, as it would add or move to entries in the middle of it. It
+	// waits, then starts as if it had started then, taking over from any navigation which hasn't finished. Otherwise it starts
+	// straight away, which redirects rely on, to take over from the page redirecting before that page carries on
+	// noted now, as it can't be told once it's waited
+	if (event.byPerson === undefined)
+		event = { ...event, byPerson: startedByPerson(event) };
+
+	if (rewrites)
+		return whenNotRewriting().then(() => go(url, data, event));
+
+	let navigation = beginTransition(url, event);
+	return showPage(url, data, navigation.event, navigation);
 }
 
-async function showPage(url, data, event, t)
+// History is rewritten (see rewriteHistory) one rewrite at a time, in the order asked for: rewriteQueue is the last, and
+// rewrites the number not yet finished
+let rewriteQueue = Promise.resolve();
+let rewrites = 0;
+
+async function whenNotRewriting()
+{
+	while (rewrites)
+		await rewriteQueue;
+}
+
+// does a history rewrite, once any asked for before it have finished
+function exclusively(rewrite)
+{
+	rewrites++;
+	let done = rewriteQueue.then(rewrite);
+	rewriteQueue = done.catch(() => {}).finally(() => rewrites--);
+	return done;
+}
+
+async function showPage(url, data, event, navigation)
 {
 	data = data || {};
 	// what the navigation would record, for one which takes over from it
-	t.data = data;
+	navigation.data = data;
 
 	var routeResult = router.parse(url);
 	if (routeResult == null)
@@ -274,7 +320,7 @@ async function showPage(url, data, event, t)
 		if (!data.originalEvent)
 			data.originalEvent = event;
 		data.event = event;
-		return showFailure(new PageNotFoundError(`Can't find page: '${url}'`), null, url, data, event, t);
+		return showFailure(new PageNotFoundError(`Can't find page: '${url}'`), null, url, data, event, navigation);
 	}
 
 	if (routeResult.params.hash !== undefined)
@@ -295,33 +341,39 @@ async function showPage(url, data, event, t)
 		data.originalEvent = event;
 	data.event = event;
 
-	let interrupt = await Promise.resolve(options.pageInterrupt(routeResult));
-	if (t.superseded)
-		return null;
-	if(interrupt)
-	{
-		goal = { url, data };
-		return showPage(interrupt.url, null, event, t);
-	}
-
 	try
 	{
-		return await showRoute(routeResult, url, data, event, t);
+		// it can fail, such as if checking whether someone is signed in does, which is an error like any other
+		let interrupt = await Promise.resolve(options.pageInterrupt(routeResult));
+		if (navigation.superseded)
+			return null;
+		if(interrupt)
+		{
+			// such as an interrupt sending a page to itself
+			navigation.interrupts = (navigation.interrupts || 0) + 1;
+			if (navigation.interrupts > MAX_TAKEOVERS)
+				throw new Error(`Too many interrupts, ending at '${interrupt.url}'`);
+
+			goal = { url, data };
+			return showPage(interrupt.url, null, event, navigation);
+		}
+
+		return await showRoute(routeResult, url, data, event, navigation);
 	}
 	catch(e)
 	{
-		if (t.superseded)
-			return abandon(t);
+		if (navigation.superseded)
+			return abandon(navigation);
 
-		return showFailure(e, routeResult, url, data, event, t);
+		return showFailure(e, routeResult, url, data, event, navigation);
 	}
 }
 
 // tidies up after a navigation another has taken over from: a page it showed is hidden, unless the other is showing it
-function abandon(t)
+function abandon(navigation)
 {
-	if (t.showing && t.showing != visible?.page)
-		hidePage(t.showing, t.event).catch(() => {});
+	if (navigation.showing && navigation.showing != visible?.page)
+		hidePage(navigation.showing, navigation.event).catch(() => {});
 	return null;
 }
 
@@ -329,7 +381,7 @@ function abandon(t)
 // coming back to it tries again. Which page depends on the error: options.error404PageName for a PageNotFoundError,
 // options.error403PageName for a PageForbiddenError, and options.errorPageName for anything else, or if those aren't
 // registered. The page is given the error as data.error. Without such a page, or if it fails too, the error is thrown.
-async function showFailure(error, routeResult, url, data, event, t)
+async function showFailure(error, routeResult, url, data, event, navigation)
 {
 	let expected = error instanceof PageNotFoundError || error instanceof PageForbiddenError;
 	if (!expected)
@@ -358,8 +410,8 @@ async function showFailure(error, routeResult, url, data, event, t)
 			originalEvent: event
 		};
 
-		errorPage = await getPage(errorRoute, errorData);
-		check(t);
+		errorPage = await getPage(errorRoute, errorData, navigation);
+		check(navigation);
 
 		// such as when updating the current page failed, or for a second unknown url in a row
 		if (visible)
@@ -367,21 +419,21 @@ async function showFailure(error, routeResult, url, data, event, t)
 			let leaving = visible;
 			visible = null;
 			await hidePage(leaving.page, event);
-			check(t);
+			check(navigation);
 		}
 
-		t.showing = errorPage;
-		await doShow(errorPage, errorData);
-		check(t);
+		navigation.showing = errorPage;
+		await doShow(errorPage, errorData, navigation);
+		check(navigation);
 	}
 	catch(e)
 	{
-		if (e instanceof Superseded || t.superseded)
-			return abandon(t);
+		if (e instanceof Superseded || navigation.superseded)
+			return abandon(navigation);
 
 		// whatever went wrong, the loading page mustn't be left up. Not hiding it isn't worth hiding the original error for
 		await Promise.resolve().then(hideLoading).catch(() => {});
-		t.done = true;
+		navigation.done = true;
 		announceUrlChanged();
 		throw error;
 	}
@@ -391,14 +443,14 @@ async function showFailure(error, routeResult, url, data, event, t)
 	// record where we are, with the error page as the one which is showing
 	if (event.action == 'load')
 		completeLoad(data, errorPage);
-	else if (!t.recorded)
+	else if (!navigation.recorded)
 		await handleHistoryAction(event, url, data, errorPage);
 	else if (stack[stackPointer])
 		stack[stackPointer].page = errorPage;
-	t.recorded = true;
+	navigation.recorded = true;
 
 	// with no path, so that going to the same url again tries again, rather than updating the error page
-	setVisible(errorPage, null, t);
+	setVisible(errorPage, null, navigation);
 	return errorPage;
 }
 
@@ -507,16 +559,17 @@ function completeLoad(data, page)
 }
 
 // records the page which is now showing, which finishes the navigation
-function setVisible(page, path, t)
+function setVisible(page, path, navigation)
 {
 	visible = { page, path, frame: stack[stackPointer] };
-	t.done = true;
+	navigation.done = true;
 	announceUrlChanged();
 }
 
+// A page which fails to hide doesn't stop the navigation, as the page being shown is fine. The error is logged
 function hidePage(page, event)
 {
-	let hide = Promise.resolve(page.hide(event));
+	let hide = Promise.resolve().then(() => page.hide(event)).catch(e => console.error(e));
 	hiding.set(page, hide);
 	hide.finally(() => {
 		if (hiding.get(page) == hide)
@@ -525,18 +578,21 @@ function hidePage(page, event)
 	return hide;
 }
 
-async function showRoute(routeResult, url, data, event, t)
+async function showRoute(routeResult, url, data, event, navigation)
 {
-	if (t.takeovers > MAX_TAKEOVERS)
+	if (navigation.takeovers > MAX_TAKEOVERS)
 		throw new Error(`Too many redirects, ending at '${url}'`);
 
-	var pageOrPromise = getPage(routeResult, data);
+	// the route being shown, whose page is in use (see purgeCache)
+	navigation.routeResult = routeResult;
+
+	var pageOrPromise = getPage(routeResult, data, navigation);
 
 	// handle initial page
 	if (event.action == 'load')
 	{
 		await showLoading();
-		check(t);
+		check(navigation);
 
 		// normally nothing, but a page restored by the browser's back/forward cache still shows what it last did
 		if (visible)
@@ -544,20 +600,20 @@ async function showRoute(routeResult, url, data, event, t)
 			let leaving = visible;
 			visible = null;
 			await hidePage(leaving.page, event);
-			check(t);
+			check(navigation);
 		}
 
 		const page = await pageOrPromise;
-		check(t);
+		check(navigation);
 
-		t.showing = page;
-		await doShow(page, data);
-		check(t);
+		navigation.showing = page;
+		await doShow(page, data, navigation);
+		check(navigation);
 		await hideLoading();
 
 		completeLoad(data, page);
-		t.recorded = true;
-		setVisible(page, routeResult.path, t);
+		navigation.recorded = true;
+		setVisible(page, routeResult.path, navigation);
 
 		return page;
 	}
@@ -565,14 +621,14 @@ async function showRoute(routeResult, url, data, event, t)
 	// if we're staying on the same page, usually caused by a hash change
 	if (visible?.path == routeResult.path) {
 		const page = visible.page;
-		t.recorded = true;
+		navigation.recorded = true;
 		await handleHistoryAction(event, url, data, page);
-		check(t);
+		check(navigation);
 		// in case a navigation this took over from had shown it
 		await hideLoading();
-		await doUpdate(page, data);
-		check(t);
-		setVisible(page, routeResult.path, t);
+		await doUpdate(page, data, navigation);
+		check(navigation);
+		setVisible(page, routeResult.path, navigation);
 		return page;
 	}
 
@@ -580,7 +636,7 @@ async function showRoute(routeResult, url, data, event, t)
 		visible.frame.data.scrollY = window.scrollY;
 
 	await showLoading();
-	check(t);
+	check(navigation);
 
 	let leaving = visible;
 	visible = null;
@@ -589,31 +645,58 @@ async function showRoute(routeResult, url, data, event, t)
 		leaving && hidePage(leaving.page, event),
 		pageOrPromise
 	]);
-	check(t);
+	check(navigation);
 
 	const page = results[1];
 
-	t.recorded = true;
+	navigation.recorded = true;
 	await handleHistoryAction(event, url, data, page);
-	check(t);
+	check(navigation);
 
-	t.showing = page;
-	await doShow(page, data);
-	check(t);
+	navigation.showing = page;
+	await doShow(page, data, navigation);
+	check(navigation);
 
 	await hideLoading();
-	setVisible(page, routeResult.path, t);
+	setVisible(page, routeResult.path, navigation);
 	return page
 }
 
-async function doShow(page, data) {
+// Runs a page's own code for a navigation, noting that it is, so that a navigation it starts is known to be the page
+// redirecting (see beginTransition)
+async function inPageCode(navigation, run)
+{
+	if (navigation)
+		navigation.inPageCode = (navigation.inPageCode || 0) + 1;
+	try
+	{
+		let running;
+		inPageCodeNow++;
+		try
+		{
+			running = run();
+		}
+		finally
+		{
+			inPageCodeNow--;
+		}
+		return await running;
+	}
+	finally
+	{
+		if (navigation)
+			navigation.inPageCode--;
+	}
+}
+
+async function doShow(page, data, navigation) {
 
 	// a page being hidden by a navigation which this one took over from
 	await hiding.get(page);
 
 	window.scroll(0, 0);
 
-	await Promise.resolve(page.show(data));
+	await inPageCode(navigation, () => page.show(data));
 	setTitle(page);
 }
 
@@ -624,9 +707,9 @@ function setTitle(page)
 		document.title = page.title;
 }
 
-async function doUpdate(page, data) {
+async function doUpdate(page, data, navigation) {
 
-	await Promise.resolve(page.update(data));
+	await inPageCode(navigation, () => page.update(data));
 	setTitle(page);
 }
 
@@ -672,12 +755,14 @@ async function handleHistoryAction(event, url, data, page) {
 	else if (event.action == 'replace') 
 	{
 		// replacing with the previous entry's url would leave two neighbouring entries for the same page, so the two become one
-		if(data.route.url == stack[stackPointer - 1]?.data?.route?.url)
+		// Not if the previous entry is out of reach, before another site's (see firstReachable)
+		if(data.route.url == stack[stackPointer - 1]?.data?.route?.url && stackPointer - 1 >= firstReachable())
 		{
 			let frame = { uid: getNewUid(), data, page, index: indexOf(stack[stackPointer - 1]) };
 			let target = [...stack.slice(0, stackPointer - 1), frame, ...stack.slice(stackPointer + 1)];
 
 			emitUrlChanged(url);
+			// within a navigation which has already waited for any other rewrite
 			await rewriteHistory(target, stackPointer - 1);
 		}
 		else
@@ -835,7 +920,7 @@ export async function ready()
 	// prompt, and only by asking for it during this event: there's no waiting for the app's dialog. So this depends on the
 	// page alone, not on options.beforeHide
 	window.addEventListener('beforeunload', e => {
-		let message = visible?.page?.beforeHide?.();
+		let message = pageBeforeHide(visible?.page);
 		if (message)
 		{
 			e.preventDefault();
@@ -873,10 +958,12 @@ export async function ready()
 		if (leaving.phase == 'undoing')
 		{
 			leaving.phase = 'asking';
-			Promise.resolve(options.beforeHide(leaving.message)).then(result => {
+			ask(leaving.message).then(result => {
 				if (!result)
 				{
 					leaving = null;
+					// the data passed to back() was for the move just cancelled
+					backData = {};
 					return;
 				}
 
@@ -1049,13 +1136,15 @@ function checkData(data, method)
 	check(data, 'data', []);
 }
 
+// Expands a url which is just a hash, or just a query, as relative to the current one: '#notes' is the current url with that
+// hash, and '?page=2' is the current path with that query
 function expandOnlyHash(url)
 {
-	if(url.startsWith('#'))
+	if(url.startsWith('#') || url.startsWith('?'))
 	{
-		// the current url, with any hash it has replaced by this one. During the first page load there's no entry yet
+		// During the first page load there's no entry yet
 		let current = stack[stackPointer]?.data.route.url ?? currentUrl();
-		return current.split('#')[0] + url;
+		return current.split(url[0] == '#' ? '#' : /[?#]/)[0] + url;
 	}
 
 	return url;
@@ -1067,21 +1156,57 @@ function leavingMessage(path)
 {
 	if (!options.beforeHide || !visible?.page.beforeHide || path == visible.path)
 		return null;
-	return visible.page.beforeHide() || null;
+	return pageBeforeHide(visible.page);
+}
+
+// A page's beforeHide() message. If it fails, the error is logged and there's taken to be nothing to ask about, rather than
+// the page never being able to be left
+function pageBeforeHide(page)
+{
+	try
+	{
+		return page?.beforeHide?.() || null;
+	}
+	catch(e)
+	{
+		console.error(e);
+		return null;
+	}
+}
+
+// Asks with options.beforeHide. If that fails, the error is logged and it's taken as an answer to stay
+function ask(message)
+{
+	return Promise.resolve().then(() => options.beforeHide(message)).then(result => !!result, e => {
+		console.error(e);
+		return false;
+	});
 }
 
 // Asks, if need be, before going to a url. True to go, or a promise of whether to
 function confirmLeaving(url)
 {
 	let message = leavingMessage(router.parse(url)?.path ?? url.split(/[?#]/)[0]);
-	return message ? Promise.resolve(options.beforeHide(message)).then(result => !!result) : true;
+	return message ? ask(message) : true;
 }
 
 // goes, if confirmed. Resolves with the page shown, or null if not confirmed
 function goIfConfirmed(url, checkBeforeHide, goThere)
 {
 	let ok = checkBeforeHide ? confirmLeaving(url) : true;
-	return ok === true ? goThere() : ok.then(yes => yes ? goThere() : null);
+	return ok === true ? goThere() : ok.then(yes => {
+		if (!yes)
+			return null;
+		answeredByPerson = true;
+		try
+		{
+			return goThere();
+		}
+		finally
+		{
+			answeredByPerson = false;
+		}
+	});
 }
 
 // options: { checkBeforeHide = true, removeHistory: (entry, index) => whether to remove it }, or just checkBeforeHide
@@ -1234,16 +1359,23 @@ async function rewriteHistory(target, pointer, thenPush = false, then = null)
 // navigating anyway
 async function navigateRemovingHistory(predicate, goThere, then)
 {
+	let page = exclusively(() => removeBeforeNavigating(predicate, goThere, then));
+	return (await page)();
+}
+
+// Does the removing for navigateRemovingHistory, resolving with a function to navigate with, once it's no longer rewriting
+async function removeBeforeNavigating(predicate, goThere, then)
+{
 	let reachable = firstReachable();
 	let kept = stack.slice(0, stackPointer + 1).filter((frame, i) => i < reachable || !predicate(frame, i));
 
 	if (kept.length == stackPointer + 1)
-		return goThere('push');
+		return () => goThere('push');
 
 	if (kept.length > reachable)
 	{
 		await rewriteHistory(kept, kept.length - 1, true, { url: then.url, data: then.data, action: 'push' });
-		return goThere('push');
+		return () => goThere('push');
 	}
 
 	// everything which can be reached is removed, including the first such entry, which can only be replaced
@@ -1254,11 +1386,13 @@ async function navigateRemovingHistory(predicate, goThere, then)
 	tabStorage()?.removeItem(PENDING_REWRITE);
 	stack = stack.slice(0, reachable + 1);
 	stackPointer = reachable;
-	let page = await goThere('replace');
 
-	if (copyAfter)
-		await addCopyAhead();
-	return page;
+	return async () => {
+		let page = await goThere('replace');
+		if (copyAfter)
+			await exclusively(addCopyAhead);
+		return page;
+	};
 }
 
 // The entries after the current one can't be discarded without adding one, so a copy of the current one is
@@ -1339,21 +1473,40 @@ function resumeRewrite()
 // Removes the entries the predicate matches, staying on the current page, which isn't removed. Resolves once it's done
 export function removeHistory(predicate)
 {
-	let current = stack[stackPointer];
-	let reachable = firstReachable();
-	let target = stack.filter((frame, i) => frame == current || i < reachable || !predicate(frame, i));
-	return rewriteHistory(target, target.indexOf(current));
+	return exclusively(async () => {
+		// before the first page has been shown, there's nothing to remove
+		if (stackPointer < 0)
+			return;
+
+		let current = stack[stackPointer];
+		let reachable = firstReachable();
+		let target = stack.filter((frame, i) => frame == current || i < reachable || !predicate(frame, i));
+		return rewriteHistory(target, target.indexOf(current));
+	});
 }
 
+// Discards cached pages, calling their destroy(), such as to reset the app on signing out. Pages in use are kept: the loading
+// page, the one showing, and any part way through being shown or hidden
 export function purgeCache() {
+	let loading = router.parse(router.interpolate(options.loadingPageName, {}));
+	let going = transition && !transition.done ? transition : null;
+	let keep = new Set([
+		(pageCache[loading.path] || pageCache[loading.pattern])?.page,
+		visible?.page,
+		going?.showing,
+		going?.routeResult && (pageCache[going.routeResult.path] || pageCache[going.routeResult.pattern])?.page,
+		...hiding.keys()
+	]);
+
 	for (const key in pageCache)
 	{
-		pageCache[key].page.destroy && pageCache[key].page.destroy();
-		if (!pageCache[key].page.constructor.existingDomSelector)
-		{
-			pageCache[key].$html.remove();
-			delete pageCache[key];
-		}
+		let { page, $html } = pageCache[key];
+		if (keep.has(page))
+			continue;
+
+		page.destroy?.();
+		$html.remove();
+		delete pageCache[key];
 	}
 }
 

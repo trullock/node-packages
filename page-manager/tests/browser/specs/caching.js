@@ -53,7 +53,6 @@ scenario({
 scenario({
 	id: 'B7', title: 'Navigating after purgeCache()',
 	why: '`purgeCache()` discards pages, such as on signing out. The app should still work.',
-	now: 'Nothing is visible, as the loading page has been discarded too, so can\'t be shown.',
 	steps: [
 		s.open('/a'), s.link('/b'),
 		s.purge(),
@@ -65,7 +64,6 @@ scenario({
 scenario({
 	id: 'B7-back', title: 'Going back after purgeCache()',
 	why: 'The page has to be made again.',
-	now: 'Nothing is visible, as in B7.',
 	steps: [
 		s.open('/a'), s.link('/b'),
 		s.purge(),
@@ -77,10 +75,45 @@ scenario({
 scenario({
 	id: 'B7-current', title: 'The current page stays after purgeCache()',
 	why: 'It\'s in use, so discarding it leaves nothing to look at.',
-	now: 'Nothing is visible.',
 	steps: [
 		s.open('/a'), s.link('/b'),
 		s.purge(),
 		s.expect({ url: '/b', page: 'b' })
+	]
+});
+
+scenario({
+	id: 'C5', title: 'purgeCache() destroys the pages not in use',
+	why: 'Each page discarded has its \`destroy()\` called, and its markup removed. The page showing isn\'t discarded.',
+	steps: [
+		s.open('/a'), s.link('/b'), s.link('/c'),
+		s.clearLog(),
+		s.purge(),
+		s.expect({ url: '/c', page: 'c', callsAnyOrder: ['destroy a', 'destroy b'], dom: { a: 0, b: 0, c: 1 } })
+	]
+});
+
+scenario({
+	id: 'C6', title: 'A page discarded by purgeCache() is made again',
+	why: 'It\'s booted afresh, as if it hadn\'t been visited.',
+	steps: [
+		s.open('/a'), s.link('/b'),
+		s.purge(),
+		s.clearLog(),
+		s.link('/a'),
+		s.expect({ url: '/a', page: 'a', callsAnyOrder: ['hide b', 'boot a', 'show a (push)'], dom: { a: 1 } })
+	]
+});
+
+scenario({
+	id: 'C7', title: 'purgeCache() part way through a navigation',
+	why: 'The page being hidden and the page being shown are in use, so are kept, and the navigation finishes as normal.',
+	steps: [
+		s.open('/slow1'),
+		s.quickly(s.link('/slow2'), s.purge()),
+		s.pause(1500),
+		s.expect({ url: '/slow2', page: 'slow2', dom: { slow2: 1 } }),
+		s.back(),
+		s.expect({ url: '/slow1', page: 'slow1', dom: { slow1: 1 } })
 	]
 });
