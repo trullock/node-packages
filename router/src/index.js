@@ -1,4 +1,4 @@
-import Pattern from './pattern.js'
+import Pattern, { compareSpecificity } from './pattern.js'
 
 // splits a url into its parts. The hash is undefined if there isn't one
 function splitUrl(url)
@@ -56,7 +56,7 @@ export default class Router
 {
 	constructor()
 	{
-		// highest priority first
+		// highest priority first, then most specific
 		this.routes = [];
 		// no prototype, so that any name is usable
 		this.routesByName = Object.create(null);
@@ -69,8 +69,9 @@ export default class Router
 
 		let route = new Route(name, pattern, data, priority, this.ignoreCase);
 
-		// after any of equal priority
-		let index = this.routes.findIndex(r => r._priority < route._priority);
+		// after any of equal priority and specificity
+		let index = this.routes.findIndex(r => r._priority < route._priority
+			|| (r._priority == route._priority && compareSpecificity(route._compiled, r._compiled) > 0));
 		this.routes.splice(index == -1 ? this.routes.length : index, 0, route);
 		this.routesByName[name] = route;
 

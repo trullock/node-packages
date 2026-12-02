@@ -159,8 +159,69 @@ for (const pattern of [/^\/re\/(\d+)$/, undefined, null, 1]) {
 // --- route precedence and result -------------------------------------------
 
 test("precedence: the first registered route wins ties", () => {
-	assert.equal(routerWith("/a/new", "/a/{id}").parse("/a/new").name, "/a/new");
-	assert.equal(routerWith("/a/{id}", "/a/new").parse("/a/new").name, "/a/{id}");
+	assert.equal(routerWith(["x", "/a/{x}", {}], ["y", "/a/{y}", {}]).parse("/a/1").name, "x");
+	assert.equal(routerWith(["y", "/a/{y}", {}], ["x", "/a/{x}", {}]).parse("/a/1").name, "y");
+	assert.equal(routerWith(["first", "/x", {}], ["second", "/x", {}]).parse("/x").name, "first");
+});
+
+// [more specific, less specific, url both match]
+const specificity = [
+	["/a/new", "/a/{id}", "/a/new"],
+	["/a/b/c", "/a/b/{c}", "/a/b/c"],
+	["/a/{b}/c", "/a/{b}/{c}", "/a/b/c"],
+	["/a/b/{c}", "/a/{b}/c", "/a/b/c"],
+	["/{a}/b/c", "/{a}/{b}/c", "/a/b/c"],
+	["/a/{x}.json", "/a/{x}", "/a/1.json"],
+	["/a/{x}.json", "/a/{x}.{y}", "/a/1.json"],
+	["/a/{x}", "/a/{x*}", "/a/1"],
+	["/a/{x}.json", "/a/{x*}", "/a/1.json"],
+	["/a/{x*}.json", "/a/{x*}", "/a/1/2.json"],
+	["/a/{x*}/edit", "/a/{x*}", "/a/1/edit"],
+	["/a/{x}", "/a/:x:", "/a/1"],
+	["/a", "/a/:x:", "/a"],
+	["/a/:x:", "/a/:x:/:y:", "/a/1"],
+	["/a/:x:", "/a/:x*:", "/a/1"],
+	["/a/{x*}", "/a/:x*:", "/a/1"],
+	["/a/b/:x*:", "/a/:x*:", "/a/b"],
+	["/search{?q}", "/search", "/search?q=1"],
+];
+
+for (const [specific, general, url] of specificity) {
+	test(`precedence: ${specific} beats ${general} for ${url}, whatever the order`, () => {
+		assert.equal(routerWith(specific, general).parse(url).name, specific);
+		assert.equal(routerWith(general, specific).parse(url).name, specific);
+	});
+}
+
+test("precedence: specificity is decided from the left", () => {
+	assert.equal(routerWith("/{a}/b/c", "/a/{b}/{c}").parse("/a/b/c").name, "/a/{b}/{c}");
+	assert.equal(routerWith("/a/{b}/{c}", "/{a}/b/c").parse("/a/b/c").name, "/a/{b}/{c}");
+});
+
+test("precedence: specificity among many routes", () => {
+	const patterns = ["/{a*}", "/a/:b*:", "/a/{b}/{c}", "/a/b/{c}", "/a/b/c", "/a/{b}/c"];
+	for (const order of [patterns, [...patterns].reverse()]) {
+		const router = routerWith(...order);
+		assert.equal(router.parse("/a/b/c").name, "/a/b/c");
+		assert.equal(router.parse("/a/b/d").name, "/a/b/{c}");
+		assert.equal(router.parse("/a/x/c").name, "/a/{b}/c");
+		assert.equal(router.parse("/a/x/d").name, "/a/{b}/{c}");
+		assert.equal(router.parse("/a/x").name, "/a/:b*:");
+		assert.equal(router.parse("/x/y").name, "/{a*}");
+	}
+});
+
+test("precedence: priority beats specificity", () => {
+	const router = routerWith(["specific", "/a/b", {}], ["general", "/a/{b}", {}, 1]);
+	assert.equal(router.parse("/a/b").name, "general");
+});
+
+test("precedence: case doesn't affect specificity with ignoreCase", () => {
+	const router = new Router();
+	router.ignoreCase = true;
+	router.addRoute("general", "/a/{b}");
+	router.addRoute("specific", "/A/B");
+	assert.equal(router.parse("/a/b").name, "specific");
 });
 
 test("precedence: higher priority wins whatever the registration order", () => {

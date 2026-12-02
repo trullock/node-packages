@@ -5,7 +5,8 @@ None: all tests pass (`npm test`). BUG-1 to 12 and DECISION-1 to 8 are resolved.
 
 ## Behaviour worth knowing
 
-- The **first** registered route wins ties; higher priority always wins.
+- Higher priority always wins, then the most specific route (compared segment by segment from the left, see the README).
+  The **first** registered route wins remaining ties, such as `/a/{x}` and `/a/{y}`.
 - Matching is case-sensitive unless `router.ignoreCase` is set before `addRoute`.
 - Path params beat query params with the same name. Unused `interpolate` values are ignored.
 - A trailing slash is significant: `/a` and `/a/` are different URLs and need separate routes (formerly DECISION-2 and 8).

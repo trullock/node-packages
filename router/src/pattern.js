@@ -130,6 +130,50 @@ function encodeParam(param, value)
 	return param.rest ? value.split('/').map(encodeSegment).join('/') : encodeSegment(value);
 }
 
+// How specific each kind of path part is, from most to least. Patterns are compared part by part, from the left
+const RANK = {
+	literal: 7,
+	mixed: 6,
+	param: 5,
+	mixedRest: 4,
+	rest: 3,
+	end: 2,
+	optional: 1,
+	optionalRest: 0
+};
+
+function rankSegment(tokens)
+{
+	let literalLength = tokens.filter(t => typeof t === 'string').reduce((length, t) => length + t.length, 0);
+	let params = tokens.filter(t => typeof t === 'object');
+	let rest = params.some(t => t.rest);
+
+	let kind = !params.length ? 'literal'
+		: rest ? (literalLength ? 'mixedRest' : 'rest')
+		: literalLength ? 'mixed' : 'param';
+
+	return [RANK[kind], literalLength];
+}
+
+// > 0 if a is more specific than b, < 0 if less, 0 if neither
+export function compareSpecificity(a, b)
+{
+	// a pattern which has run out of parts, e.g. one with fewer optional params, has ended there
+	let ended = [RANK.end, 0];
+
+	for (let i = 0; i < Math.max(a.rank.length, b.rank.length); i++)
+	{
+		let [aKind, aLength] = a.rank[i] || ended;
+		let [bKind, bLength] = b.rank[i] || ended;
+
+		let diff = aKind - bKind || aLength - bLength;
+		if (diff)
+			return diff;
+	}
+
+	return Number(a.query.required) - Number(b.query.required);
+}
+
 export default class Pattern
 {
 	constructor(pattern, ignoreCase)
@@ -141,6 +185,9 @@ export default class Pattern
 		this.query = query;
 		this.leadingSlash = pattern.startsWith('/') ? '/' : '';
 		this.params = segments.flat().filter(t => typeof t === 'object').concat(optionals);
+		this.rank = segments.map(rankSegment)
+			.concat([[RANK.end, 0]])
+			.concat(optionals.map(param => [param.rest ? RANK.optionalRest : RANK.optional, 0]));
 
 		let source = segments
 			.map(tokens => tokens.map(t => typeof t === 'string' ? literalToRegExp(t) : paramToRegExp(t)).join(''))

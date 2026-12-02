@@ -837,6 +837,16 @@ npm run test:manual
 Each release lists what's changed. **Upgrading** says what to change in an app, for breaking changes and for behaviour which an
 app might rely on.
 
+### 3.0.0
+
+Uses `@trullock/router` 3.
+
+#### Upgrading from 2.x
+
+**Routes match most specific first.** Of two pages whose routes match a URL, the one with the more specific route is shown, whatever
+order they were registered in: `/things/new` before `/things/{thingId}`, and a fixed path segment before a parameter in general (the
+router's README, "Matching", has the rules). Before, the page registered first was shown. Check any routes which overlap.
+
 ### 2.0.0
 
 This includes breaking changes.

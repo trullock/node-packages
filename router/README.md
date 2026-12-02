@@ -106,15 +106,32 @@ a URL. It's encoded when interpolating.
 
 ## Matching
 
-**Order.** The route with the highest `priority` (default `0`) wins. Between equal priorities, the one registered
-**first** wins, so register specific routes before general ones:
+**Order.** The route with the highest `priority` (default `0`) wins. Between equal priorities, the **most specific**
+wins, whatever order they were registered in:
 
 ```js
-router.addRoute('new-thing', '/things/new');
 router.addRoute('view-thing', '/things/{thingId}');
+router.addRoute('new-thing', '/things/new');
 
 router.parse('/things/new').name; // 'new-thing'
+router.parse('/things/1').name;   // 'view-thing'
 ```
+
+Patterns are compared segment by segment from the left, and the first segment which differs decides. From most to least
+specific, a segment is:
+
+1. literal text: `/things`
+2. literal text and params: `/{name}.json`, with more text beating less
+3. a param: `/{name}`
+4. literal text and a rest param: `/{path*}.json`
+5. a rest param: `/{path*}`
+6. the end of the pattern
+7. an optional param: `/:name:`
+8. an optional rest param: `/:path*:`
+
+So `/a/b/{c}` beats `/a/{b}/c`, which beats `/a/{b}/{c}`, and `/a` beats `/a/:id:` for `/a`. If the paths are equally
+specific, one with a required query string (`{?q}`) beats one without. Routes which are still equal, such as `/a/{x}`
+and `/a/{y}`, are matched in the order they were registered.
 
 **Trailing slashes matter.** `/a` and `/a/` are different URLs and need separate routes. A leading slash is optional,
 in both patterns and URLs.
@@ -268,7 +285,7 @@ Creates an independent router.
 | `name` | Unique name for the route |
 | `pattern` | String [pattern](#patterns) |
 | `data` | Optional. Anything, returned as it is by `parse` |
-| `priority` | Optional number. Higher is matched first |
+| `priority` | Optional number. Higher is matched first, before [specificity](#matching) |
 
 Returns the route. Throws, leaving the router unchanged, if the pattern is [invalid](#invalid-patterns) or the name is
 already in use.
@@ -295,6 +312,14 @@ The tests use Node's built-in runner (Node 18 or later) and need no dependencies
 behaviour was decided.
 
 ## Changelog
+
+### 3.0.0
+
+**Breaking**
+
+* Routes of equal priority are matched [most specific first](#matching), rather than in the order they were registered.
+  `/a/b/c` now matches before `/a/b/{c}` whichever is added first. If you relied on registering a general route before a
+  specific one so that the general one won, give the general one a higher `priority`
 
 ### 2.0.0
 
