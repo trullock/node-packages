@@ -27,13 +27,22 @@ let files = execFileSync('git', ['ls-files', '*/package.json'], { encoding: 'utf
 
 for(let file of files.filter(f => /^[^/]+\/package\.json$/.test(f)))
 {
-	let { name, version, private: isPrivate } = JSON.parse(fs.readFileSync(file, 'utf8'));
-	if(isPrivate || !name?.startsWith('@trullock/'))
-		continue;
+	// one package's problem is reported and fails the run, but doesn't stop the others being published
+	try
+	{
+		let { name, version, private: isPrivate } = JSON.parse(fs.readFileSync(file, 'utf8'));
+		if(isPrivate || !name?.startsWith('@trullock/'))
+			continue;
 
-	let latest = await latestVersion(name);
-	if(!latest)
-		console.error(`${name} isn't on npm: publish its first version by hand`);
-	else if(isNewer(version, latest))
-		console.log(file.split('/')[0]);
+		let latest = await latestVersion(name);
+		if(!latest)
+			console.error(`${name} isn't on npm: publish its first version by hand`);
+		else if(isNewer(version, latest))
+			console.log(file.split('/')[0]);
+	}
+	catch(e)
+	{
+		console.error(`::error::${file}: ${e.message}`);
+		process.exitCode = 1;
+	}
 }
